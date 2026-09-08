@@ -1,0 +1,21 @@
+[Unit]
+Description=K or M opening hand lab
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=km
+Group=km
+WorkingDirectory=/opt/k-or-m
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=DATA_DIR=/var/lib/k-or-m
+ExecStart=/usr/local/bin/node /opt/k-or-m/server/index.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
