@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics } from '../server/stats-core.mjs';
+import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics, aggregate, crosstab } from '../server/stats-core.mjs';
 
 const pct = x => Number((x * 100).toFixed(1));
 const load = name => readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8')
@@ -122,4 +122,52 @@ test('groupKeys：四个维度的分组令牌，v2 记录不被丢弃', () => {
   assert.equal(opp.get('none'), 24, 'v2 记录必须落进 none 组而不是被丢弃');
   assert.equal(opp.size, 16, '15 种对手类型 + none');
   assert.equal([...opp.values()].reduce((a, b) => a + b, 0), 438, '分组不得丢记录');
+});
+
+test('aggregate：按用户分面，附 Wilson 区间', () => {
+  const rows = aggregate(FULL, groupKeys.user);
+  assert.equal(rows.length, 7);
+  assert.equal(rows.reduce((n, r) => n + r.total, 0), 438);
+  const big = rows.find(r => r.total === 368);
+  assert.equal(big.keep, 180);
+  assert.equal(pct(big.ci.lo), 43.8);
+  assert.equal(pct(big.ci.hi), 54.0);
+  const tiny = rows.find(r => r.total === 1);
+  assert.ok(tiny.ci.hi - tiny.ci.lo > 0.7, 'n=1 的区间必须极宽');
+  assert.equal(aggregate([], groupKeys.user).length, 0);
+});
+
+test('aggregate：按先后手分面复现全量向量', () => {
+  const rows = aggregate(FULL, groupKeys.turn);
+  const play = rows.find(r => r.key === 'play'), draw = rows.find(r => r.key === 'draw');
+  assert.equal(play.total, 233); assert.equal(play.keep, 132);
+  assert.equal(draw.total, 205); assert.equal(draw.keep, 89);
+  const d = diffCI(play.keep, play.total, draw.keep, draw.total);
+  assert.equal(pct(d.diff), 13.2);
+  assert.ok(d.lo > 0, '全量数据下先手优势的区间不含 0');
+});
+
+test('crosstab：对手类型 × 先后手', () => {
+  const rows = crosstab(FULL, groupKeys.opponent, groupKeys.turn, ['play', 'draw']);
+  assert.equal(rows.length, 16, '15 种对手类型 + none');
+  for (const r of rows) assert.equal(r.cells.length, 2, 'cells 必须与 columns 等长同序');
+  const total = rows.reduce((n, r) => n + r.cells.reduce((m, c) => m + c.total, 0), 0);
+  assert.equal(total, 438, '交叉不得丢记录');
+  const druid = rows.find(r => r.key === 'Devoted Druid Combo');
+  assert.equal(druid.cells[0].total, 15); assert.equal(druid.cells[0].keep, 13);
+  assert.equal(druid.cells[1].total, 15); assert.equal(druid.cells[1].keep, 8);
+  assert.equal(pct(druid.diff.diff), 33.3);
+  assert.ok(Math.abs(druid.diff.z) < bonferroniZ(15), 'Bonferroni 校正后不显著');
+});
+
+test('crosstab：缺失格为 total 0 且 ci null，diff 也为 null', () => {
+  const one = [FULL.find(r => r.scenario.onPlay === true && r.opponent)];
+  const rows = crosstab(one, groupKeys.opponent, groupKeys.turn, ['play', 'draw']);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].cells[0].total, 1);
+  assert.equal(rows[0].cells[1].total, 0);
+  assert.equal(rows[0].cells[1].ci, null);
+  assert.equal(rows[0].diff, null, '任一格为空时不得给出差值');
+  const three = crosstab(FULL, groupKeys.turn, groupKeys.user, ['U1', 'U2', 'U3']);
+  assert.equal(three[0].diff, null, '列数不为 2 时不计算差值');
 });

@@ -99,3 +99,44 @@ export const groupKeys = {
   turn: r => r.scenario ? (r.scenario.onPlay ? 'play' : 'draw') : 'unknown',
   opponent: r => r.opponent ? r.opponent.type : 'none',
 };
+
+const bucket = (map, key) => { let a = map.get(key); if (!a) map.set(key, a = []); return a; };
+
+// 按 keyFn 分组并对每组求统计量与 Wilson 区间。
+// 键为 undefined / null 的记录被跳过；分组键函数应当返回稳定令牌
+// （见 groupKeys），因此正常路径上不会有记录被丢弃。
+export function aggregate(records, keyFn, z = 1.96) {
+  const groups = new Map();
+  for (const r of records) {
+    const k = keyFn(r);
+    if (k === undefined || k === null) continue;
+    bucket(groups, k).push(r);
+  }
+  return [...groups].map(([key, sub]) => {
+    const s = statistics(sub);
+    return { key, records: sub, ...s, ci: wilson(s.keep, s.total, z) };
+  });
+}
+
+// 二维交叉。columns 显式给出，因此 cells 与 columns 等长同序，
+// 缺失的格子是真实的空组（total 0）而不是数组里的洞——渲染层可以直接按位取。
+// 恰好两列时给出两格之差的区间；其他列数不计算差值，避免暗示某种默认配对。
+export function crosstab(records, rowKeyFn, colKeyFn, columns, z = 1.96) {
+  const rows = new Map();
+  for (const r of records) {
+    const rk = rowKeyFn(r), ck = colKeyFn(r);
+    if (rk == null || ck == null || !columns.includes(ck)) continue;
+    bucket(rows, rk).push([ck, r]);
+  }
+  return [...rows].map(([key, pairs]) => {
+    const cells = columns.map(col => {
+      const sub = pairs.filter(([c]) => c === col).map(([, r]) => r);
+      const s = statistics(sub);
+      return { col, ...s, ci: wilson(s.keep, s.total, z) };
+    });
+    const diff = (columns.length === 2 && cells[0].total && cells[1].total)
+      ? diffCI(cells[0].keep, cells[0].total, cells[1].keep, cells[1].total, z)
+      : null;
+    return { key, cells, diff };
+  });
+}
