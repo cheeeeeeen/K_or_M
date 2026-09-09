@@ -144,3 +144,27 @@ export function crosstab(records, rowKeyFn, colKeyFn, columns, z = 1.96) {
     return { key, cells, diff };
   });
 }
+
+// 场景键：同一套牌、同一手牌组合、同一先后手、同一对手。
+// 与 naturalKey 的区别是不含 userId——这里正是要把不同用户聚到一起。
+const sceneKey = (r, ignoreOpponent) => JSON.stringify([
+  r.deckId, r.handKey,
+  r.scenario ? [r.scenario.algorithm, r.scenario.onPlay] : null,
+  ignoreOpponent ? null : (r.opponent ? [r.opponent.algorithm, r.opponent.setId, r.opponent.type] : null),
+]);
+
+// 找出被 minUsers 个以上不同用户评价过的同一手牌场景。
+// dissent = 2 * min(K, M) / n，取值 [0, 1]：一致为 0，五五开为 1。
+// ignoreOpponent 用于把「开了对手集合」与「没开」的同一手牌记录放在一起比。
+export function disagreements(records, { minUsers = 2, ignoreOpponent = false } = {}) {
+  const groups = new Map();
+  for (const r of records) bucket(groups, sceneKey(r, ignoreOpponent)).push(r);
+  return [...groups.values()]
+    .map(sub => ({ sub, users: new Set(sub.map(r => r.userId)).size }))
+    .filter(g => g.users >= minUsers)
+    .map(({ sub, users }) => {
+      const s = statistics(sub);
+      return { records: sub, sample: sub[0], ...s, users, dissent: s.total ? 2 * Math.min(s.keep, s.mulligan) / s.total : 0 };
+    })
+    .sort((a, b) => b.dissent - a.dissent || b.total - a.total);
+}

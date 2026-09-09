@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics, aggregate, crosstab } from '../server/stats-core.mjs';
+import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics, aggregate, crosstab, disagreements } from '../server/stats-core.mjs';
 
 const pct = x => Number((x * 100).toFixed(1));
 const load = name => readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8')
@@ -170,4 +170,39 @@ test('crosstab：缺失格为 total 0 且 ci null，diff 也为 null', () => {
   assert.equal(rows[0].diff, null, '任一格为空时不得给出差值');
   const three = crosstab(FULL, groupKeys.turn, groupKeys.user, ['U1', 'U2', 'U3']);
   assert.equal(three[0].diff, null, '列数不为 2 时不计算差值');
+});
+
+test('disagreements：真实数据的重叠手牌与分歧手牌数量', () => {
+  const rows = disagreements(FULL);
+  assert.equal(rows.length, 36, '严格场景键下有 36 组被 ≥2 人做过');
+  const loose = disagreements(FULL, { ignoreOpponent: true });
+  assert.equal(loose.length, 35, '忽略对手集合差异后合并为 35 组');
+  assert.ok(rows.every(r => r.users >= 2));
+  assert.equal(disagreements(FULL, { minUsers: 99 }).length, 0);
+});
+
+test('disagreements：分歧度定义与排序', () => {
+  const rows = disagreements(FULL);
+  for (const r of rows) {
+    assert.equal(Number(r.dissent.toFixed(10)), Number((2 * Math.min(r.keep, r.mulligan) / r.total).toFixed(10)));
+    assert.ok(r.dissent >= 0 && r.dissent <= 1);
+  }
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(rows[i - 1].dissent > rows[i].dissent
+      || (rows[i - 1].dissent === rows[i].dissent && rows[i - 1].total >= rows[i].total), '必须按分歧度降序、同分按人数降序');
+  }
+  assert.equal(rows[rows.length - 1].dissent, 0, '完全一致的组沉底');
+  assert.ok(rows[0].dissent > 0, '榜首必须有分歧');
+});
+
+test('disagreements：同一用户重复提交不算两个人', () => {
+  const one = FULL.find(r => r.opponent);
+  const twin = { ...one, id: '33333333-3333-4333-8333-333333333333', decision: one.decision === 'K' ? 'M' : 'K', rating: null };
+  assert.equal(disagreements([one, twin]).length, 0, '同一 userId 不构成 ≥2 人');
+  const other = { ...twin, userId: '44444444-4444-4444-8444-444444444444', userName: 'UX' };
+  const rows = disagreements([one, other]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].users, 2);
+  assert.equal(rows[0].dissent, 1, '一 K 一 M 即完全分歧');
+  assert.equal(rows[0].sample.handKey, one.handKey);
 });
