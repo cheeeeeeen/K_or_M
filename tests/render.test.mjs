@@ -302,3 +302,23 @@ test('renderCross 的 Bonferroni 阈值取实际渲染行数，而非可判定 z
   assert.match(byDeck, /同时比较 4 组/, 'm 应为渲染行数 4，不是可判定行数 2');
   assert.match(byDeck, /z\s*≥\s*2\.50/, 'm=4 时阈值应为 bonferroniZ(4)=2.4977，而不是 bonferroniZ(2)=2.2414');
 });
+
+// 修复 2：data.ts 的 parseJsonl 必须把缺失的 rating 归一为 null 再 push——
+// server/stats-core.mjs 的 statistics() 用 `rating !== null` 判定「已评分」，
+// undefined 会被误判为已评分，导致 rated 虚高、average/median 变成 NaN。
+test('parseJsonl 把缺失的 rating 字段归一为 null，而不是保留 undefined', () => {
+  const text = JSON.stringify({ id: 'a', deckId: 'd', decision: 'K' }); // 整行没有 rating 字段
+  const { records, skipped } = parseJsonl(text);
+  assert.deepEqual(skipped, []);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].rating, null, '缺失的 rating 必须归一为 null');
+  assert.notEqual('rating' in records[0] && records[0].rating, undefined);
+});
+
+test('renderOverview 对缺失 rating 字段的记录不产生字面量 NaN', () => {
+  const text = JSON.stringify({ id: 'a', deckId: 'd', decision: 'K' }); // rating 字段整个缺失
+  const { records } = parseJsonl(text);
+  const html = renderOverview(records);
+  assert.doesNotMatch(html, /NaN/, '缺失 rating 的记录必须被当作未评分处理，不应污染均分/中位数');
+  assert.match(html, /—/, '唯一一条 Keep 且未评分时均分与中位数应显示破折号，而非 NaN');
+});

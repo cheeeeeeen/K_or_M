@@ -23,6 +23,10 @@ export function parseJsonl(text: string): { records: Record_[]; skipped: number[
       // 拖入的文件不经服务端 validate()，rating 是唯一会被直接渲染的数值字段，在入口挡住非法
       // 值（渲染层的 esc() 是纵深防御的第二层，不是替代——见 renderDisagreements 的转义测试）。
       if (!(r.rating === null || r.rating === undefined || (Number.isInteger(r.rating) && r.rating >= 1 && r.rating <= 5))) throw Error('评分无效');
+      // 缺失的 rating 归一为 null（而不是拒收整行——缺 rating 的记录本身是合法的旧数据）。
+      // server/stats-core.mjs 的 statistics() 用 `rating !== null` 判定「已评分」，
+      // undefined 会被误判为已评分，导致 rated 虚高、unrated 偏低，average/median 变成 NaN。
+      if (r.rating === undefined) r.rating = null;
       records.push(r);
     } catch { skipped.push(i + 1); }
   });

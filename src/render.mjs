@@ -49,7 +49,7 @@ export function renderFilterBar(desc, filters, deckLabelOf) {
 
 export const pct = x => x === null || x === undefined || Number.isNaN(x) ? '—' : (x * 100).toFixed(1) + '%';
 export const fmtCI = ci => ci ? `95% [${(ci.lo * 100).toFixed(1)}, ${(ci.hi * 100).toFixed(1)}]` : '样本不足';
-const num = (x, digits = 2) => x === null || x === undefined ? '—' : x.toFixed(digits);
+const num = (x, digits = 2) => x === null || x === undefined || Number.isNaN(x) ? '—' : x.toFixed(digits);
 
 const starRow = (label, count, denominator) =>
   `<div class="srow"><span>${esc(label)}</span><div class="sbar"><i style="width:${denominator ? count / denominator * 100 : 0}%"></i></div>
