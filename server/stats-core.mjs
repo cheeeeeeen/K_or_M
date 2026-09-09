@@ -12,3 +12,53 @@ export function statistics(records) {
     average:scores.length?scores.reduce((a,b)=>a+b,0)/scores.length:null,
     median:scores.length?(scores[Math.floor((scores.length-1)/2)]+scores[Math.floor(scores.length/2)])/2:null};
 }
+
+// Wilson score 区间。比 Wald 区间在小样本和极端比例下表现好得多，
+// 且天然被夹在 [0,1] 内——本项目大量分组的 n 只有个位数，这一点是必需的。
+export function wilson(k, n, z = 1.96) {
+  if (!Number.isInteger(k) || !Number.isInteger(n) || k < 0 || n < 0 || k > n) throw Error('wilson 参数无效');
+  if (n === 0) return null;
+  const d = n + z * z;
+  const centre = (k + z * z / 2) / d;
+  const half = z / d * Math.sqrt(k * (n - k) / n + z * z / 4);
+  return { p: k / n, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
+}
+
+// 两个独立比例之差的 Wald 区间。
+// se 为 0 时（任一组全 Keep 或全 Mulligan 且另一组亦然）正态近似失效，
+// 此时 z 返回 null，调用方必须按「无法判定」处理，不得当作无穷显著。
+export function diffCI(k1, n1, k2, n2, z = 1.96) {
+  if (!n1 || !n2) return null;
+  const p1 = k1 / n1, p2 = k2 / n2, diff = p1 - p2;
+  const se = Math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2);
+  return { diff, se, lo: diff - z * se, hi: diff + z * se, z: se > 0 ? diff / se : null };
+}
+
+// 标准正态分位数（Acklam 有理逼近，绝对误差 < 1.2e-9）。
+// 自己实现是为了守住「零依赖」这条项目约束。
+const AK_A = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+const AK_B = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
+const AK_C = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+const AK_D = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+export function probit(p) {
+  if (typeof p !== 'number' || !(p > 0 && p < 1)) throw Error('probit 需要 0 < p < 1');
+  const low = 0.02425;
+  let q, r;
+  if (p < low) {
+    q = Math.sqrt(-2 * Math.log(p));
+    return (((((AK_C[0]*q+AK_C[1])*q+AK_C[2])*q+AK_C[3])*q+AK_C[4])*q+AK_C[5]) / ((((AK_D[0]*q+AK_D[1])*q+AK_D[2])*q+AK_D[3])*q+1);
+  }
+  if (p <= 1 - low) {
+    q = p - 0.5; r = q * q;
+    return (((((AK_A[0]*r+AK_A[1])*r+AK_A[2])*r+AK_A[3])*r+AK_A[4])*r+AK_A[5]) * q / (((((AK_B[0]*r+AK_B[1])*r+AK_B[2])*r+AK_B[3])*r+AK_B[4])*r+1);
+  }
+  q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((AK_C[0]*q+AK_C[1])*q+AK_C[2])*q+AK_C[3])*q+AK_C[4])*q+AK_C[5]) / ((((AK_D[0]*q+AK_D[1])*q+AK_D[2])*q+AK_D[3])*q+1);
+}
+
+// m 次同时比较时的 z 阈值。m 取视图当前实际渲染的比较次数（交叉表中即行数），
+// 折叠的行不计入。见 spec §6。
+export function bonferroniZ(m, alpha = 0.05) {
+  if (!Number.isInteger(m) || m < 1) throw Error('比较次数无效');
+  return probit(1 - alpha / (2 * m));
+}
