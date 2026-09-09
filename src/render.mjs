@@ -145,10 +145,12 @@ export function renderCross(records, cross, deckLabelOf) {
     .sort((a, b) => (b.diff?.diff ?? -Infinity) - (a.diff?.diff ?? -Infinity));
   if (!rows.length) return `<section class="card"><h2>维度影响 · 交叉</h2><p class="muted">当前筛选下没有可交叉的数据。</p></section>`;
   // spec §6：m 取该视图当前实际渲染的行数（折叠的行不计入）——机械规则，
-  // 不对任何行（含 'none' 这种对手信息缺失的兜底桶）做额外排除。
+  // 不对任何行（含 'none' 这种对手信息缺失的兜底桶，以及 z 无法判定的退化行）
+  // 做额外排除。m 因此等于 rows.length，不是 testable.length：z===null 的行仍然
+  // 占了交叉表里的一行，只是不可能成为 survivor（见下面 survivors 的过滤）。
   const testable = rows.filter(r => r.diff && r.diff.z !== null);
-  const comparisons = testable.length;
-  const threshold = comparisons ? bonferroniZ(Math.max(comparisons, 1)) : null;
+  const comparisons = rows.length;
+  const threshold = comparisons ? bonferroniZ(comparisons) : null;
   // 通过校正阈值还不够：Bonferroni 只管多重比较，管不了正态近似本身是否成立。
   // 任一格 n < LOW_SAMPLE 时 Wald 区间不可信（本数据集里最极端的一行区间上界
   // 溢出到 +109%），因此不计入「通过」，与该行被灰显为「n<10」的视觉约定保持一致。

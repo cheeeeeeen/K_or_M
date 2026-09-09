@@ -287,3 +287,18 @@ test('parseJsonl 拒绝非法评分但保留其余合法行——拖入文件不
   assert.deepEqual(records.map(r => r.id), ['a', 'f', 'g'], '只有评分为 null/undefined 或 1-5 整数的行通过');
   assert.deepEqual(skipped, [2, 3, 4, 5], '非法评分逐行跳过并报告行号，不影响其余合法行');
 });
+
+// 修复 1：spec §6 规定 Bonferroni 的 m 取该视图当前实际渲染的行数（折叠的行不计入），
+// 不是「可判定 z 值」的行数。opponent 维度恰好两者相等（16 = 16），是既有测试的盲区；
+// user（7 渲染行，仅 4 行可判定）与 deck（4 渲染行，仅 2 行可判定）才会暴露这个区别。
+test('renderCross 的 Bonferroni 阈值取实际渲染行数，而非可判定 z 值的行数', () => {
+  const byUser = renderCross(FULL, 'user', DECK_LABEL_OF);
+  assert.equal((byUser.match(/data-cross-row=/g) || []).length, 7, 'user 维度渲染 7 行');
+  assert.match(byUser, /同时比较 7 组/, 'm 应为渲染行数 7，不是可判定行数 4');
+  assert.match(byUser, /z\s*≥\s*2\.69/, 'm=7 时阈值应为 bonferroniZ(7)=2.6901，而不是 bonferroniZ(4)=2.4977');
+
+  const byDeck = renderCross(FULL, 'deck', DECK_LABEL_OF);
+  assert.equal((byDeck.match(/data-cross-row=/g) || []).length, 4, 'deck 维度渲染 4 行');
+  assert.match(byDeck, /同时比较 4 组/, 'm 应为渲染行数 4，不是可判定行数 2');
+  assert.match(byDeck, /z\s*≥\s*2\.50/, 'm=4 时阈值应为 bonferroniZ(4)=2.4977，而不是 bonferroniZ(2)=2.2414');
+});
