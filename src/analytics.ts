@@ -31,7 +31,7 @@ export function render() {
     <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
   bindFilterEvents(desc);
   const hash = encodeHash(filters, sources.some(s => s.local));
-  if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname);
+  if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname + location.search);
 }
 
 function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
@@ -63,6 +63,9 @@ function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
 }
 
 window.addEventListener('hashchange', () => {
+  // boot() 完成前 sources 为空，此时 decodeHash 会因 available 为空而丢弃
+  // u/d/op，随后 render() 的 replaceState 会把残缺 hash 写回地址栏。
+  if (!sources.length) return;
   const all = dataset();
   const next = decodeHash(location.hash, availableOf(describeDataset(all, fnv1a)));
   if (JSON.stringify(next) === JSON.stringify(filters)) return;
