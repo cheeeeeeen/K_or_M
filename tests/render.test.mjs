@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel, renderDeckList, renderDeckDetail, filterSummaryText } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel, renderDeckList, renderDeckDetail, filterSummaryText, DECK_ROWS_VISIBLE, DECK_NAME_MAX } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 // 这里 import 的是 .ts 源文件，依赖 Node ≥22.18.0 默认开启的类型剥离
 // （type stripping）——这正是 spec §4.2 提到、原本要避开的方案之一
@@ -371,7 +371,7 @@ test('renderFilterBar 按 open 参数折叠或展开筛选 chip', () => {
   // 两种状态下 chip 内容应完全一致，只有 open 属性不同。
   assert.equal((closed.match(/data-chip=/g) || []).length, (open.match(/data-chip=/g) || []).length,
     '折叠态下 chip 仍应在标记里，只是默认不展开');
-  assert.match(closed, /已选 \d+ \/ \d+ 项/, 'summary 文案应能看出这是筛选条件与命中情况');
+  assert.match(closed, /筛选条件 · (全部包含|已排除 \d+ 项)/, 'summary 文案应能看出这是筛选条件及其当前状态');
   // 不显式传 open 时默认展开，保持既有测试与调用方在不关心折叠态时的行为不变
   assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /<details class="fchips" open>/);
 });
@@ -419,6 +419,57 @@ test('renderDeckDetail 转义牌名', () => {
 });
 
 test('filterSummaryText 只有一处定义，供渲染与就地同步共用', () => {
-  assert.equal(filterSummaryText(26, 27), '筛选条件（用户 / 套牌 / 对手类型）· 已选 26 / 27 项');
-  assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), new RegExp(filterSummaryText(27, 27)));
+  assert.equal(filterSummaryText(27, 27), '筛选条件 · 全部包含');
+  assert.equal(filterSummaryText(26, 27), '筛选条件 · 已排除 1 项');
+  assert.equal(filterSummaryText(0, 27), '筛选条件 · 已排除 27 项');
+  assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /全部包含/);
+});
+
+test('renderDeckList 的重命名态渲染输入框，默认名作为 placeholder', () => {
+  const real = encodeDeck([['Forest', 24], ['Island', 36]]);
+  const desc = { users: [], opponents: [], decks: [{ token: fnv1a(real), deckId: real, count: 5 }] };
+  const idle = renderDeckList(desc, () => '套牌 A', '', '', () => '套牌 A');
+  assert.doesNotMatch(idle, /data-deck-rename-input/);
+  assert.match(idle, /data-deck-rename="/, '非编辑态应有重命名按钮');
+  // 未改名：输入框留空，placeholder 给出默认名
+  const editing = renderDeckList(desc, () => '套牌 A', '', real, () => '套牌 A');
+  assert.match(editing, /data-deck-rename-input/);
+  assert.match(editing, /value=""/);
+  assert.match(editing, /placeholder="套牌 A"/);
+  assert.match(editing, new RegExp(`maxlength="${DECK_NAME_MAX}"`));
+  // 已改名：输入框预填自定义名
+  const named = renderDeckList(desc, () => '主牌', '', real, () => '套牌 A');
+  assert.match(named, /value="主牌"/);
+});
+
+test('renderDeckList 已改名时并列显示默认序号，便于与旧截图对照', () => {
+  const real = encodeDeck([['Forest', 60]]);
+  const desc = { users: [], opponents: [], decks: [{ token: fnv1a(real), deckId: real, count: 5 }] };
+  const named = renderDeckList(desc, () => '主牌', '', '', () => '套牌 A');
+  assert.match(named, /主牌/);
+  assert.match(named, /<small class="muted">套牌 A<\/small>/, '改名后仍应能看到默认序号');
+  const plain = renderDeckList(desc, () => '套牌 A', '', '', () => '套牌 A');
+  assert.doesNotMatch(plain, /<small class="muted">/, '未改名时不重复显示同一个名字');
+});
+
+test('renderDeckList 超过 5 副套牌时列表可滚动', () => {
+  const mk = n => ({ token: 'tok' + n, deckId: 'km1.D' + n, count: 100 - n });
+  const few = { users: [], opponents: [], decks: Array.from({ length: DECK_ROWS_VISIBLE }, (_, i) => mk(i)) };
+  const many = { users: [], opponents: [], decks: Array.from({ length: DECK_ROWS_VISIBLE + 4 }, (_, i) => mk(i)) };
+  assert.doesNotMatch(renderDeckList(few, d => d, '', '', d => d), /overflow-y/, '不超过 5 副时不加滚动');
+  const html = renderDeckList(many, d => d, '', '', d => d);
+  assert.match(html, /overflow-y:auto/);
+  assert.match(html, new RegExp(`共 ${DECK_ROWS_VISIBLE + 4} 副套牌`), '滚动时应说明总数');
+  assert.equal((html.match(/data-deck-row=/g) || []).length, DECK_ROWS_VISIBLE + 4, '滚动只影响可视高度，全部行仍在标记里');
+});
+
+test('renderDeckList 转义自定义名，防止注入', () => {
+  const real = encodeDeck([['Forest', 60]]);
+  const desc = { users: [], opponents: [], decks: [{ token: fnv1a(real), deckId: real, count: 1 }] };
+  const evil = () => '<img src=x onerror=alert(1)>';
+  for (const html of [renderDeckList(desc, evil, '', '', () => '套牌 A'),
+                      renderDeckList(desc, evil, '', real, () => '套牌 A')]) {
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, /&lt;img/);
+  }
 });

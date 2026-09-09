@@ -1,7 +1,7 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash, encodeHash } from './filters.mjs';
-import { esc, filterSummaryText, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDeckList, renderDisagreements, renderSources } from './render.mjs';
+import { esc, DECK_NAME_MAX, filterSummaryText, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDeckList, renderDisagreements, renderSources } from './render.mjs';
 import { loadServerRecords, readSourceFile, combine, type Record_, type Source } from './data';
 
 const root = document.querySelector<HTMLDivElement>('#analytics')!;
@@ -14,6 +14,11 @@ let notice = '';
 // 已经展开的东西不被重建吞掉（见 spec §7.1 对局部重绘的要求）。
 const openScenes = new Set<string>();
 let expandedDeck = '';
+let editingDeck = '';
+// 自定义套牌名，键是 deckId 的 FNV 令牌。只存在本浏览器——它是这位使用者的私人标注，
+// 不属于数据集本身，也不会随 JSONL 交换出去。
+const DECK_NAMES_KEY = 'km-deck-names';
+let deckNames = new Map<string, string>();
 
 let desc: ReturnType<typeof describeDataset>;
 let shown: Record_[] = [];
@@ -23,8 +28,18 @@ const dataset = () => combine(sources);
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 const hasLocal = () => sources.some(s => s.local);
 
+function loadDeckNames() {
+  try { deckNames = new Map(Object.entries(JSON.parse(localStorage.getItem(DECK_NAMES_KEY) || '{}') as Record<string, string>)); }
+  catch { deckNames = new Map(); }
+}
+function saveDeckNames() {
+  try { localStorage.setItem(DECK_NAMES_KEY, JSON.stringify(Object.fromEntries(deckNames))); } catch { /* 隐私模式下写入会抛错，忽略即可 */ }
+}
+
 // 渲染层一律按 deckId 取标签；deckLabels 的键是 URL 令牌，只在这里做一次转换。
-const deckLabelOf = (deckId: string) => deckLabels.get(fnv1a(deckId)) || deckId.slice(0, 12);
+const defaultLabelOf = (deckId: string) => deckLabels.get(fnv1a(deckId)) || deckId.slice(0, 12);
+// 自定义名优先。所有模块都经由这个闭包取标签，所以改名会自动传播到分面、交叉表与分歧榜。
+const deckLabelOf = (deckId: string) => deckNames.get(fnv1a(deckId)) || defaultLabelOf(deckId);
 
 function computeState() {
   const all = dataset();
@@ -111,11 +126,11 @@ function syncFilters() {
 
 function paintModules() {
   const box = el('modules')!;
-  box.innerHTML = renderOverview(shown)
+  box.innerHTML = renderDeckList(desc, deckLabelOf, expandedDeck, editingDeck, defaultLabelOf)
+    + renderOverview(shown)
     + renderFacets(shown, filters.split, filters.sort, deckLabelOf, expandedDeck)
     + renderTurnOrder(shown)
     + renderCross(shown, filters.cross, deckLabelOf, expandedDeck)
-    + renderDeckList(desc, deckLabelOf, expandedDeck)
     + renderDisagreements(shown, ignoreOpponent, deckLabelOf);
   // 恢复展开态：重建后的 <details> 默认收起，按记下的集合还原。
   box.querySelectorAll<HTMLDetailsElement>('[data-scene]').forEach(d => { d.open = openScenes.has(d.dataset.scene!); });
@@ -125,6 +140,35 @@ function paintModules() {
   box.querySelectorAll<HTMLButtonElement>('[data-deck-expand]').forEach(b => {
     b.onclick = () => { const id = b.dataset.deckExpand!; expandedDeck = expandedDeck === id ? '' : id; paintModules(); };
   });
+  box.querySelectorAll<HTMLButtonElement>('[data-deck-rename]').forEach(b => {
+    b.onclick = () => {
+      editingDeck = b.dataset.deckRename!;
+      paintModules();
+      const input = box.querySelector<HTMLInputElement>('[data-deck-rename-input]');
+      input?.focus(); input?.select();
+    };
+  });
+  const rename = box.querySelector<HTMLInputElement>('[data-deck-rename-input]');
+  if (rename) {
+    // 每次 paintModules 都是新元素，所以这个标志天然是每轮编辑独立的。
+    let done = false;
+    const commit = () => {
+      if (done) return;
+      done = true;
+      const token = fnv1a(rename.dataset.deckRenameInput!);
+      const value = rename.value.trim().slice(0, DECK_NAME_MAX);
+      value ? deckNames.set(token, value) : deckNames.delete(token);
+      saveDeckNames();
+      editingDeck = '';
+      // 改名后筛选栏的套牌 chip 也要跟着变，所以整体重绘而不是只画模块。
+      paintAll();
+    };
+    rename.onblur = commit;
+    rename.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Escape') { e.preventDefault(); done = true; editingDeck = ''; paintModules(); }
+    };
+  }
   const ig = el<HTMLInputElement>('d-ignore-opponent');
   if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; paintModules(); };
 }
@@ -222,6 +266,7 @@ async function boot() {
     el('retry')!.onclick = () => void boot();
     return;
   }
+  loadDeckNames();
   mount();
   paintAll();
 }

@@ -35,7 +35,9 @@ const option = (value, text, current) =>
 // （例如既有测试），并非对屏宽的假设。
 // 折叠区标题文案。analytics.ts 在筛选变化时就地更新这段文字（不重建筛选栏 DOM，
 // 否则会丢焦点），所以文案必须只有这一处定义。
-export const filterSummaryText = (on, total) => `筛选条件（用户 / 套牌 / 对手类型）· 已选 ${on} / ${total} 项`;
+// 摘要只说需要被读到的信息：默认全选时它不该占用注意力，被排除了什么才是重点。
+export const filterSummaryText = (on, total) =>
+  on >= total ? '筛选条件 · 全部包含' : `筛选条件 · 已排除 ${total - on} 项`;
 
 // 套牌详情：完整卡表 + 可复制的 deckId。
 // 只展示原始数据，不做任何推导性描述——线上页面不应依赖自动生成的文字。
@@ -53,21 +55,38 @@ export function renderDeckDetail(deckId) {
 const deckToggle = (deckId, open) =>
   `<button class="deck-toggle" data-deck-expand="${esc(deckId)}" aria-expanded="${open}" title="查看这副牌的完整卡表">${open ? '收起' : '详情'}</button>`;
 
+export const DECK_NAME_MAX = 40;
+// 清单里默认露出的行数，其余滚动。5 行足以覆盖绝大多数会话，又不至于把下面的模块推走。
+export const DECK_ROWS_VISIBLE = 5;
+
 // 套牌清单：一次列出全部套牌。字母只是显示序号，deckId 才是唯一标识。
-export function renderDeckList(desc, deckLabelOf, expandedDeck = '') {
+// editingDeck 为正在重命名的 deckId；defaultLabelOf 给出「套牌 A」这类序号名，
+// 用作输入框 placeholder 与「已改名」时的对照，deckLabelOf 则是实际显示名。
+export function renderDeckList(desc, deckLabelOf, expandedDeck = '', editingDeck = '', defaultLabelOf = deckLabelOf) {
   if (!desc.decks.length) return `<section class="card"><h2>套牌</h2><p class="muted">当前数据集里没有套牌。</p></section>`;
+  const expanded = desc.decks.find(d => d.deckId === expandedDeck);
+  const row = d => {
+    const sum = safeSummary(d.deckId);
+    const open = d.deckId === expandedDeck;
+    const shown = deckLabelOf(d.deckId), fallback = defaultLabelOf(d.deckId);
+    const name = d.deckId === editingDeck
+      ? `<input class="deck-rename" data-deck-rename-input="${esc(d.deckId)}" value="${esc(shown === fallback ? '' : shown)}"
+           placeholder="${esc(fallback)}" maxlength="${DECK_NAME_MAX}" aria-label="重命名套牌">`
+      : `<span class="deck-name">${esc(shown)}</span>${shown === fallback ? '' : `<small class="muted">${esc(fallback)}</small>`}
+         <button class="deck-rename-btn" data-deck-rename="${esc(d.deckId)}" title="重命名（留空恢复默认）">✎</button>`;
+    return `<div class="drow${open ? ' open' : ''}" data-deck-row="${esc(shown)}">
+      <span class="nm">${name}</span>
+      <span class="mono">${sum ? `${sum.kinds} 种 / ${sum.total} 张` : '无法解析'}</span>
+      <span class="mono">${d.count} 条</span>
+      ${deckToggle(d.deckId, open)}<span></span></div>`;
+  };
   return `<section class="card"><h2>套牌</h2>
-    <p class="note" style="border-top:0;padding-top:0;margin-top:0">字母只是按记录数排的显示序号，数据集变化时可能重排；<b>deckId 才是唯一标识</b>，跨部署复现同一手牌要用它。</p>
+    <p class="note" style="border-top:0;padding-top:0;margin-top:0">可以给套牌改名，名字只存在本浏览器。未改名时显示按记录数排的序号，数据集变化时序号可能重排；<b>deckId 才是唯一标识</b>，跨部署复现同一手牌要用它。</p>
     <div class="drow dhead"><span>套牌</span><span>卡牌</span><span>记录数</span><span></span><span></span></div>
-    ${desc.decks.map(d => {
-      const sum = safeSummary(d.deckId);
-      const open = d.deckId === expandedDeck;
-      return `<div class="drow" data-deck-row="${esc(deckLabelOf(d.deckId))}">
-        <span class="nm">${esc(deckLabelOf(d.deckId))}</span>
-        <span class="mono">${sum ? `${sum.kinds} 种 / ${sum.total} 张` : '无法解析'}</span>
-        <span class="mono">${d.count} 条</span>
-        ${deckToggle(d.deckId, open)}<span></span></div>${open ? renderDeckDetail(d.deckId) : ''}`;
-    }).join('')}
+    <div class="dscroll"${desc.decks.length > DECK_ROWS_VISIBLE ? ` style="max-height:${DECK_ROWS_VISIBLE * 2.1}rem;overflow-y:auto"` : ''}>${
+      desc.decks.map(row).join('')}</div>
+    ${expanded ? renderDeckDetail(expanded.deckId) : ''}
+    ${desc.decks.length > DECK_ROWS_VISIBLE ? `<p class="note">共 ${desc.decks.length} 副套牌，上方列表可滚动。</p>` : ''}
   </section>`;
 }
 

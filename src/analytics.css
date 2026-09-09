@@ -3,16 +3,37 @@
 .ahead { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; }
 .ahead h1 { font-size: 1.1rem; margin: 0; }
 .ahead .count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .7; }
-.filters { position: sticky; top: 0; background: #fff; padding: .75rem 0; border-bottom: 1px solid #e5e5e5; z-index: 2; }
-.fchips summary { font-size: .75rem; opacity: .75; cursor: pointer; padding: .2rem 0; user-select: none; }
-.fchips[open] summary { margin-bottom: .3rem; opacity: 1; }
-.fgroup { display: flex; gap: .5rem; align-items: baseline; margin-bottom: .4rem; flex-wrap: wrap; }
-.flabel { font-size: .75rem; opacity: .6; min-width: 4.5rem; }
-.chips { display: flex; flex-wrap: wrap; gap: .25rem; }
-.chip { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid #ddd; background: transparent; cursor: pointer; }
-.chip[data-chip-on="1"] { border-color: #333; background: #f0f0f0; font-weight: 600; }
-.fcontrols { gap: 1rem; }
-.fcontrols label { font-size: .75rem; display: flex; gap: .3rem; align-items: center; }
+.filters { position: sticky; top: 0; background: #fff; padding: .7rem 0 .55rem; border-bottom: 1px solid #e8e8e8; z-index: 2; }
+.fchips summary { font-size: .72rem; color: #767676; cursor: pointer; padding: .15rem 0; user-select: none; }
+.fchips summary:hover { color: #1a1a1a; }
+.fchips[open] summary { margin-bottom: .4rem; }
+
+/* 固定列宽的两列网格：标签永远对齐在同一条竖线上。
+   原先是 flex-wrap，对手类型有 16 个 chip 时会把标签挤到单独一行。 */
+.fgroup { display: grid; grid-template-columns: 4.5rem 1fr; gap: .5rem; align-items: start; margin-bottom: .3rem; }
+.flabel { font-size: .7rem; color: #767676; line-height: 1.65; }
+.chips { display: flex; flex-wrap: wrap; gap: .25rem; align-content: flex-start; }
+
+/* 默认全选，所以「已包含」是静默态、「已排除」才做标记——把视觉份量给真正需要读的信息。
+   line-height 用无单位数值：继承 normal 会随字形变化，含 CJK 的行会比纯拉丁的行高 3px。 */
+.chip { font: inherit; font-size: .72rem; line-height: 1.65; padding: .05rem .5rem;
+  border: 1px solid transparent; border-radius: 3px; background: #f5f7f5; color: #1a1a1a; cursor: pointer; }
+.chip:hover { border-color: #c8d0c8; }
+.chip:focus-visible { outline: 2px solid #6a8a6a; outline-offset: 1px; }
+.chip[data-chip-on="0"] { background: transparent; border-color: #e8e8e8; color: #adadad; text-decoration: line-through; }
+
+/* 下拉与重置：与页面其余部分同样的发丝描边与字号，不再是系统默认外观。 */
+.fcontrols { display: flex; flex-wrap: wrap; gap: .9rem; align-items: center;
+  margin: .5rem 0 0; padding-top: .5rem; border-top: 1px solid #f0f0f0; }
+.fcontrols label { font-size: .7rem; color: #767676; display: flex; gap: .35rem; align-items: center; }
+.fcontrols select { font: inherit; font-size: .72rem; line-height: 1.65; color: #1a1a1a;
+  padding: .1rem 1.4rem .1rem .4rem; border: 1px solid #e0e0e0; border-radius: 3px; background: #fff; cursor: pointer;
+  appearance: none; background-image: linear-gradient(45deg, transparent 50%, #767676 50%), linear-gradient(135deg, #767676 50%, transparent 50%);
+  background-position: right .62rem center, right .38rem center; background-size: .24rem .24rem; background-repeat: no-repeat; }
+.fcontrols select:hover, .fcontrols select:focus { border-color: #b8b8b8; }
+#f-reset { font: inherit; font-size: .72rem; line-height: 1.65; padding: .1rem .55rem;
+  border: 1px solid #e0e0e0; border-radius: 3px; background: #fff; color: #1a1a1a; cursor: pointer; margin-left: auto; }
+#f-reset:hover { border-color: #b8b8b8; }
 .error { padding: 1rem; border: 1px solid #c00; border-radius: 8px; }
 @media (max-width: 640px) { .flabel { min-width: 100%; } }
 
@@ -89,3 +110,14 @@
   .drow > :nth-child(2) { display: none; }
   .deck-cards { columns: 1; }
 }
+
+/* 套牌清单：默认露出 5 行，其余滚动（max-height 由 renderDeckList 按行数内联给出） */
+.dscroll { overscroll-behavior: contain; }
+.drow.open { background: #f7f8f7; }
+.drow .nm { display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.deck-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drow .nm small.muted { font-size: .6rem; flex: none; }
+.deck-rename { font: inherit; font-size: .78rem; line-height: 1.5; padding: .05rem .35rem; width: 100%; max-width: 11rem;
+  border: 1px solid #b8b8b8; border-radius: 3px; background: #fff; }
+.deck-rename-btn { flex: none; border: 0; background: transparent; cursor: pointer; font-size: .72rem; color: #b0b0b0; padding: 0 .15rem; line-height: 1; }
+.deck-rename-btn:hover, .deck-rename-btn:focus-visible { color: #1a1a1a; }
