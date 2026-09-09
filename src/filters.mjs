@@ -1,6 +1,9 @@
 // 筛选状态与 URL hash 编解码。纯函数、无 DOM，因此可被 node --test 覆盖。
 // null 表示「全选」，与空数组（什么都不选）语义不同。
 
+// 令牌定义只有一份，与统计层共用，避免筛选与分组脱节。
+import { groupKeys } from '../server/stats-core.mjs';
+
 const SPLITS = ['none', 'user', 'deck', 'turn', 'opponent'];
 const CROSSES = ['none', 'opponent', 'user', 'deck'];
 const SORTS = ['rate', 'n', 'name'];
@@ -11,18 +14,14 @@ export const emptyFilters = () => ({
   split: 'none', cross: 'opponent', sort: 'rate',
 });
 
-const turnOf = r => r.scenario ? (r.scenario.onPlay ? 'play' : 'draw') : 'unknown';
-const opponentOf = r => r.opponent ? r.opponent.type : 'none';
-const userOf = r => r.userName ?? ('anon:' + r.userId);
-
 // deckToken 是一个 deckId -> 短令牌 的函数（见 src/deck.mjs 的 fnv1a）。
 export function applyFilters(records, filters, deckToken) {
   const inSet = (list, value) => list === null || list.includes(value);
   return records.filter(r =>
-    inSet(filters.users, userOf(r)) &&
+    inSet(filters.users, groupKeys.user(r)) &&
     inSet(filters.decks, deckToken(r.deckId)) &&
-    (filters.turn === null || turnOf(r) === filters.turn) &&
-    inSet(filters.opponents, opponentOf(r)));
+    (filters.turn === null || groupKeys.turn(r) === filters.turn) &&
+    inSet(filters.opponents, groupKeys.opponent(r)));
 }
 
 export function encodeHash(filters, hasLocal) {
