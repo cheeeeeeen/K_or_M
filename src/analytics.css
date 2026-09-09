@@ -40,3 +40,15 @@
 .warn { font-style: normal; font-size: .6rem; border: 1px solid #d90; color: #a70; border-radius: 3px; padding: 0 3px; }
 .note { font-size: .7rem; opacity: .6; border-top: 1px solid #eee; padding-top: .5rem; margin-top: .5rem; line-height: 1.5; }
 @media (max-width: 640px) { .frow { grid-template-columns: 6rem 1fr 3rem; } .frow > :nth-child(n+4) { display: none; } }
+
+.crow { display: grid; grid-template-columns: 9rem 4.5rem 4.5rem 1fr 3.5rem; gap: .5rem; align-items: center; padding: .2rem 0; font-size: .8rem; }
+.chead { font-size: .65rem; text-transform: uppercase; opacity: .5; border-bottom: 1px solid #eee; padding-bottom: .3rem; }
+.cellv { text-align: center; border-radius: 4px; padding: 2px 0; font-size: .72rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.cellv small { display: block; font-size: .58rem; opacity: .6; }
+.cellv.low-sample { opacity: .45; }
+.crow.low-sample { opacity: .5; }
+.track.diff .zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #bbb; }
+.banner { font-size: .72rem; line-height: 1.55; border: 1px solid #e5e5e5; border-radius: 8px; padding: .5rem .65rem; margin-bottom: .6rem; }
+.banner.warn-banner { border-color: #d90; background: #fffaf0; }
+.note.good { border-top-color: #6a6; }
+@media (max-width: 640px) { .crow { grid-template-columns: 6rem 3.5rem 3.5rem 1fr; } .crow > :nth-child(5) { display: none; } }

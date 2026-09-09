@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
@@ -123,4 +123,54 @@ test('renderFacets 按套牌拆分时显示可读标签而非 deckId', () => {
   const html = renderFacets(FULL, 'deck', 'n', DECK_LABEL_OF);
   assert.match(html, /套牌 A/);
   assert.doesNotMatch(html, /km1\.DECK/, 'deckId 不得直接出现在界面上');
+});
+
+test('renderTurnOrder 复现全量向量并给出可判定的结论', () => {
+  const html = renderTurnOrder(FULL);
+  assert.match(html, /先手/); assert.match(html, /后手/);
+  assert.match(html, /233/); assert.match(html, /205/);
+  assert.match(html, /56\.7%/); assert.match(html, /43\.4%/);
+  assert.match(html, /\+13\.2/);
+  assert.match(html, /\+3\.9/); assert.match(html, /\+22\.5/);
+  assert.match(html, /站得住|不含 0/, '区间不含 0 时必须给出肯定结论');
+});
+
+test('renderTurnOrder 在数据不足时不下结论', () => {
+  const few = FULL.slice(0, 6);
+  const html = renderTurnOrder(few);
+  assert.doesNotMatch(html, /NaN/);
+  assert.doesNotMatch(html, /站得住/);
+  assert.doesNotMatch(renderTurnOrder([]), /NaN/);
+  assert.match(renderTurnOrder(FULL.filter(r => r.scenario.onPlay)), /只有一种先后手|无法比较/);
+});
+
+test('renderCross 输出交叉表并内置 Bonferroni 校正说明', () => {
+  const html = renderCross(FULL, 'opponent', DECK_LABEL_OF);
+  assert.match(html, /Devoted Druid Combo/);
+  assert.match(html, /\+33\.3/);
+  assert.match(html, /2\.94|2\.93/, '15 组比较的校正阈值应出现在横幅里');
+  assert.match(html, /未发现|证据不足/, '无一行通过校正时必须明说');
+  assert.equal((html.match(/data-cross-row=/g) || []).length, 16);
+  const total = [...html.matchAll(/data-cell-n="(\d+)"/g)].reduce((n, m) => n + Number(m[1]), 0);
+  assert.equal(total, 438, '交叉表不得丢记录');
+});
+
+test('renderCross 的其他交叉维度与关闭态', () => {
+  assert.match(renderCross(FULL, 'none', DECK_LABEL_OF), /未启用交叉/);
+  const byUser = renderCross(FULL, 'user', DECK_LABEL_OF);
+  assert.equal((byUser.match(/data-cross-row=/g) || []).length, 7);
+  const byDeck = renderCross(FULL, 'deck', DECK_LABEL_OF);
+  assert.match(byDeck, /套牌 A/);
+  assert.doesNotMatch(byDeck, /km1\.DECK/);
+});
+
+test('renderCross 对 se=0 的退化行不判定显著', () => {
+  const base = FULL.find(r => r.opponent && r.scenario.onPlay === true);
+  const rows = [
+    { ...base, id: 'a', decision: 'K', userId: 'u1' },
+    { ...base, id: 'b', decision: 'M', rating: null, userId: 'u2', scenario: { ...base.scenario, onPlay: false } },
+  ];
+  const html = renderCross(rows, 'opponent', DECK_LABEL_OF);
+  assert.doesNotMatch(html, /Infinity/);
+  assert.doesNotMatch(html, /NaN/);
 });

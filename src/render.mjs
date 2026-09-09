@@ -2,7 +2,7 @@
 // 因此可以被 node --test 直接断言。所有图形用 CSS + HTML，不使用 SVG（spec §7.1）。
 
 import { deckSummary } from './deck.mjs';
-import { statistics, wilson, aggregate, groupKeys } from '../server/stats-core.mjs';
+import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ } from '../server/stats-core.mjs';
 
 export const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,6 +40,7 @@ export function renderFilterBar(desc, filters, deckLabelOf) {
     <div class="fgroup fcontrols">
       <label>先后手<select id="f-turn">${option('', '全部', filters.turn ?? '')}${option('play', '先手', filters.turn ?? '')}${option('draw', '后手', filters.turn ?? '')}</select></label>
       <label>拆分依据<select id="f-split">${[['none', '不拆分'], ['user', '按用户'], ['deck', '按套牌'], ['turn', '按先后手'], ['opponent', '按对手类型']].map(([v, t]) => option(v, t, filters.split)).join('')}</select></label>
+      <label>交叉维度<select id="f-cross">${[['none', '不交叉'], ['opponent', '按对手类型'], ['user', '按用户'], ['deck', '按套牌']].map(([v, t]) => option(v, t, filters.cross)).join('')}</select></label>
       <label>排序<select id="f-sort">${[['rate', 'Keep 率'], ['n', '样本量'], ['name', '名称']].map(([v, t]) => option(v, t, filters.sort)).join('')}</select></label>
       <button id="f-reset" class="quiet">重置筛选</button>
     </div>
@@ -115,5 +116,67 @@ export function renderFacets(records, split, sort, deckLabelOf) {
       <span class="mono">${r.total}</span>
       <span class="mono">${num(r.average)}</span></div>`).join('')}
     <p class="note">粗点是观测比例，横线是 95% Wilson 区间。区间重叠即表示两组在统计上分不开。n &lt; ${LOW_SAMPLE} 的分组已灰显。</p>
+  </section>`;
+}
+
+const signed = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1);
+
+export function renderTurnOrder(records) {
+  const rows = aggregate(records, groupKeys.turn);
+  const play = rows.find(r => r.key === 'play'), draw = rows.find(r => r.key === 'draw');
+  const body = [play, draw].filter(Boolean).map(r => `<div class="frow">
+    <span class="nm">${esc(TURN_LABEL[r.key])}</span>${intervalBar(r.ci, r.total < LOW_SAMPLE)}
+    <span class="mono">${pct(r.keep / r.total)}</span><span class="mono">${r.total}</span><span class="mono">${num(r.average)}</span></div>`).join('');
+  if (!play || !draw) {
+    return `<section class="card"><h2>维度影响 · 先后手</h2>${body}
+      <p class="note">当前筛选下只有一种先后手，无法比较。</p></section>`;
+  }
+  const d = diffCI(play.keep, play.total, draw.keep, draw.total);
+  const solid = d.z !== null && d.lo * d.hi > 0;
+  return `<section class="card"><h2>维度影响 · 先后手</h2>${body}
+    <p class="note${solid ? ' good' : ''}">先手比后手${d.diff >= 0 ? '高' : '低'} ${Math.abs(d.diff * 100).toFixed(1)} 个百分点（差值 ${signed(d.diff)}），95% 区间 [${signed(d.lo)}, ${signed(d.hi)}]${
+      solid ? '，不含 0 —— 这个差异站得住。' : '，跨过 0 —— 当前样本还分不出差别。'}
+    先后手由独立哈希域随机分配（sha256-play-draw-v1），与手牌质量独立，因此这是随机化对照而非相关性巧合。</p></section>`;
+}
+
+export function renderCross(records, cross, deckLabelOf) {
+  if (cross === 'none') return `<section class="card"><h2>维度影响 · 交叉</h2><p class="muted">未启用交叉维度。</p></section>`;
+  const rows = crosstab(records, groupKeys[cross], groupKeys.turn, ['play', 'draw'])
+    .sort((a, b) => (b.diff?.diff ?? -Infinity) - (a.diff?.diff ?? -Infinity));
+  if (!rows.length) return `<section class="card"><h2>维度影响 · 交叉</h2><p class="muted">当前筛选下没有可交叉的数据。</p></section>`;
+  // 'none' 是「对手信息缺失」的兜底桶，不是一种真实的对手类型，不计入同时比较的组数。
+  const testable = rows.filter(r => r.key !== 'none' && r.diff && r.diff.z !== null);
+  const comparisons = testable.length;
+  const threshold = comparisons ? bonferroniZ(Math.max(comparisons, 1)) : null;
+  // 通过校正阈值还不够：z 检验在极小样本下的正态近似本身不可靠，
+  // 任一格 n < LOW_SAMPLE 的行即使数值上过线也不算「发现」。
+  const survivors = testable.filter(r => !r.cells.some(c => c.total < LOW_SAMPLE) && Math.abs(r.diff.z) >= threshold);
+  const label = key => cross === 'deck' ? deckLabelOf(key) : cross === 'opponent' ? opponentLabel(key) : userLabel(key);
+  const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}"
+    style="background:rgba(90,140,90,${c.total ? (c.keep / c.total * 0.35).toFixed(3) : 0})">${
+    c.total ? pct(c.keep / c.total) : '—'}<small>${c.keep}/${c.total}</small></span>`;
+  return `<section class="card"><h2>维度影响 · 先后手 × ${esc({ opponent: '对手类型', user: '用户', deck: '套牌' }[cross])}</h2>
+    <p class="banner${survivors.length ? '' : ' warn-banner'}">${
+      comparisons
+        ? `同时比较 ${comparisons} 组，Bonferroni 校正后需 z ≥ ${threshold.toFixed(2)}。` +
+          (survivors.length ? `其中 ${survivors.length} 组通过：${survivors.map(r => esc(label(r.key))).join('、')}。`
+                            : '未发现任一组通过校正 —— 证据不足以说明该维度会调节先后手效应。')
+        : '当前筛选下没有可比较的成对格子。'}</p>
+    <div class="crow chead"><span>分组</span><span>先手</span><span>后手</span><span>先手优势与 95% 区间</span><span>差值</span></div>
+    ${rows.map(r => {
+      const low = r.cells.some(c => c.total < LOW_SAMPLE);
+      const d = r.diff;
+      const clamp = v => Math.max(0, Math.min(100, 50 + v * 100 * 0.5 / 0.7));
+      return `<div class="crow${low ? ' low-sample' : ''}" data-cross-row="${esc(label(r.key))}">
+        <span class="nm">${esc(label(r.key))}${low ? ' <em class="warn">n&lt;10</em>' : ''}</span>
+        ${cell(r.cells[0])}${cell(r.cells[1])}
+        <div class="track diff">${d ? `<div class="zero"></div>
+          <div class="ci" style="left:${clamp(d.lo)}%;width:${clamp(d.hi) - clamp(d.lo)}%"></div>
+          <div class="cap" style="left:${clamp(d.lo)}%"></div><div class="cap" style="left:${clamp(d.hi)}%"></div>
+          <div class="dot" style="left:${clamp(d.diff)}%"></div>` : '<div class="zero"></div>'}</div>
+        <span class="mono">${d ? signed(d.diff) : '—'}</span></div>`;
+    }).join('')}
+    <p class="note">色块深浅随 Keep 率；右侧圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
+    想真正测量对手影响：换一个对手集合标识重放同一段起手编号。手牌与先后手由 (deckId, seed, index) 锁死不变，只有对手会变，那才是配对实验。</p>
   </section>`;
 }
