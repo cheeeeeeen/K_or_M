@@ -1,7 +1,7 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash } from './filters.mjs';
-import { renderFilterBar } from './render.mjs';
+import { esc, renderFilterBar } from './render.mjs';
 import { loadServerRecords, combine, type Record_, type Source } from './data';
 
 const root = document.querySelector<HTMLDivElement>('#analytics')!;
@@ -63,7 +63,7 @@ async function boot() {
     sources = [{ name: '当前部署', records, local: false }];
     filters = decodeHash(location.hash, availableOf(describeDataset(records, fnv1a)));
   } catch (e) {
-    root.innerHTML = `<div class="error"><p>${(e as Error).message}</p><button id="retry">重试</button></div>`;
+    root.innerHTML = `<div class="error"><p>${esc((e as Error).message)}</p><button id="retry">重试</button></div>`;
     document.getElementById('retry')!.onclick = () => void boot();
     return;
   }
