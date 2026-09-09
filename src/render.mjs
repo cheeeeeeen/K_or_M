@@ -144,12 +144,14 @@ export function renderCross(records, cross, deckLabelOf) {
   const rows = crosstab(records, groupKeys[cross], groupKeys.turn, ['play', 'draw'])
     .sort((a, b) => (b.diff?.diff ?? -Infinity) - (a.diff?.diff ?? -Infinity));
   if (!rows.length) return `<section class="card"><h2>维度影响 · 交叉</h2><p class="muted">当前筛选下没有可交叉的数据。</p></section>`;
-  // 'none' 是「对手信息缺失」的兜底桶，不是一种真实的对手类型，不计入同时比较的组数。
-  const testable = rows.filter(r => r.key !== 'none' && r.diff && r.diff.z !== null);
+  // spec §6：m 取该视图当前实际渲染的行数（折叠的行不计入）——机械规则，
+  // 不对任何行（含 'none' 这种对手信息缺失的兜底桶）做额外排除。
+  const testable = rows.filter(r => r.diff && r.diff.z !== null);
   const comparisons = testable.length;
   const threshold = comparisons ? bonferroniZ(Math.max(comparisons, 1)) : null;
-  // 通过校正阈值还不够：z 检验在极小样本下的正态近似本身不可靠，
-  // 任一格 n < LOW_SAMPLE 的行即使数值上过线也不算「发现」。
+  // 通过校正阈值还不够：Bonferroni 只管多重比较，管不了正态近似本身是否成立。
+  // 任一格 n < LOW_SAMPLE 时 Wald 区间不可信（本数据集里最极端的一行区间上界
+  // 溢出到 +109%），因此不计入「通过」，与该行被灰显为「n<10」的视觉约定保持一致。
   const survivors = testable.filter(r => !r.cells.some(c => c.total < LOW_SAMPLE) && Math.abs(r.diff.z) >= threshold);
   const label = key => cross === 'deck' ? deckLabelOf(key) : cross === 'opponent' ? opponentLabel(key) : userLabel(key);
   const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}"

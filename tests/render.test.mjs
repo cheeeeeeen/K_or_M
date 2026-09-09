@@ -148,7 +148,7 @@ test('renderCross 输出交叉表并内置 Bonferroni 校正说明', () => {
   const html = renderCross(FULL, 'opponent', DECK_LABEL_OF);
   assert.match(html, /Devoted Druid Combo/);
   assert.match(html, /\+33\.3/);
-  assert.match(html, /2\.94|2\.93/, '15 组比较的校正阈值应出现在横幅里');
+  assert.match(html, /2\.9[56]/, '16 组比较的 Bonferroni 阈值应出现在横幅里');
   assert.match(html, /未发现|证据不足/, '无一行通过校正时必须明说');
   assert.equal((html.match(/data-cross-row=/g) || []).length, 16);
   const total = [...html.matchAll(/data-cell-n="(\d+)"/g)].reduce((n, m) => n + Number(m[1]), 0);
