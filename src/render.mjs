@@ -186,6 +186,19 @@ export function renderCross(records, cross, deckLabelOf) {
 // handKey 是排序后七张牌的 JSON 数组字符串。解析失败时退回原文（已转义）。
 const handNames = handKey => { try { const a = JSON.parse(handKey); return Array.isArray(a) ? a : [handKey]; } catch { return [handKey]; } };
 
+// ignoreOpponent 模式下同一分歧组会把不同对手集合的记录合并到一起，
+// 因此场景摘要不能只看首条记录（sample）的对手——那样在混合数据下会显示
+// 一个误导性的单一标签，甚至在 sample.opponent 恰好缺失时钉死成「未指定
+// 对手」，掩盖组内其实存在明确对手的事实。这里如实反映组内去重后的对手构成：
+// 只有一种时与原文案相同；2~3 种全部列出；更多则折叠为计数，避免摘要过长。
+// 对手类型名来自导入数据，是注入面，逐个经 opponentLabel 后仍需随外层 esc() 转义。
+const opponentComposition = records => {
+  const types = [...new Set(records.map(r => r.opponent ? r.opponent.type : 'none'))];
+  if (types.length === 1) return opponentLabel(types[0]);
+  if (types.length <= 3) return types.map(opponentLabel).join(' / ');
+  return `${types.length} 种对手`;
+};
+
 // deckLabelOf 是 (deckId) => 可读标签 的闭包，由页面注入；
 // 这里不直接接受标签 Map，因为 Map 的键是 FNV 令牌而非 deckId。
 export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
@@ -201,7 +214,7 @@ export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
     ${rows.map(r => {
       const names = handNames(r.sample.handKey);
       const scene = [TURN_LABEL[r.sample.scenario ? (r.sample.scenario.onPlay ? 'play' : 'draw') : 'unknown'],
-                     opponentLabel(r.sample.opponent ? r.sample.opponent.type : 'none')].join(' · ');
+                     opponentComposition(r.records)].join(' · ');
       return `<details class="scene" data-scene="${esc(r.sample.handKey)}" data-dissent="${r.dissent.toFixed(4)}">
         <summary><span class="hand">${names.slice(0, 3).map(esc).join(' / ')}${names.length > 3 ? ` …${names.length} 张` : ''}</span>
           <span class="mono">${esc(scene)}</span><span class="mono">${r.users} 人</span>
@@ -210,7 +223,7 @@ export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
         <p class="muted small">${esc(deckLabelOf(r.sample.deckId))}</p>
         <div class="matrix">${r.records.map(x => `<div class="cell">
           <div class="mono small">${esc(userLabel(x.userName ?? ('anon:' + x.userId)))}</div>
-          <b class="${x.decision === 'K' ? 'k' : 'm'}">${x.decision === 'K' ? 'Keep' : 'Mulligan'}${x.rating ? ' · ' + x.rating + ' ★' : ''}</b></div>`).join('')}</div>
+          <b class="${x.decision === 'K' ? 'k' : 'm'}">${x.decision === 'K' ? 'Keep' : 'Mulligan'}${x.rating ? ' · ' + esc(x.rating) + ' ★' : ''}</b></div>`).join('')}</div>
       </details>`;
     }).join('')}
   </section>`;

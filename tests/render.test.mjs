@@ -209,3 +209,48 @@ test('renderDisagreements 转义手牌里的危险字符', () => {
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img/);
 });
+
+test('renderDisagreements 忽略对手模式下场景摘要如实反映组内对手构成，而非只取样本记录', () => {
+  const base = FULL.find(r => r.opponent);
+  // sample（组内第一条）没有对手，但组内另一条有明确对手——旧实现取
+  // r.sample.opponent 会显示成「未指定对手」，掩盖组内其实存在对手的事实。
+  const noOpp = { ...base, id: 'z1', userId: 'u1', userName: 'U1', decision: 'K', opponent: null };
+  const withOpp = { ...base, id: 'z2', userId: 'u2', userName: 'U2', decision: 'M', rating: null,
+    opponent: { ...base.opponent, type: 'Burn' } };
+  const mixed = renderDisagreements([noOpp, withOpp], true, DECK_LABEL_OF);
+  assert.match(mixed, /未指定对手/);
+  assert.match(mixed, /Burn/);
+
+  // 2~3 种不同对手时全部列出（去重后）
+  const three = ['Burn', 'Control', 'Aggro'].map((type, i) => ({
+    ...base, id: 'w' + i, userId: 'u' + i, userName: 'U' + i, decision: i % 2 ? 'K' : 'M', rating: null,
+    opponent: { ...base.opponent, type },
+  }));
+  const html3 = renderDisagreements(three, true, DECK_LABEL_OF);
+  assert.match(html3, /Burn \/ Control \/ Aggro/);
+
+  // 超过 3 种时折叠为计数，而不是把摘要撑爆
+  const many = ['Burn', 'Control', 'Aggro', 'Combo', 'Midrange'].map((type, i) => ({
+    ...base, id: 'v' + i, userId: 'v' + i, userName: 'V' + i, decision: i % 2 ? 'K' : 'M', rating: null,
+    opponent: { ...base.opponent, type },
+  }));
+  const htmlMany = renderDisagreements(many, true, DECK_LABEL_OF);
+  assert.match(htmlMany, /5 种对手/);
+
+  // 只有一种对手时（含全都没有对手集合的情形）文案与非忽略模式一致
+  const bothNone = [
+    { ...base, id: 's1', userId: 'u1', userName: 'U1', decision: 'K', opponent: null },
+    { ...base, id: 's2', userId: 'u2', userName: 'U2', decision: 'M', rating: null, opponent: null },
+  ];
+  const same = renderDisagreements(bothNone, true, DECK_LABEL_OF);
+  assert.match(same, /未指定对手/);
+});
+
+test('renderDisagreements 转义矩阵单元格里的评分，防止注入', () => {
+  const base = FULL.find(r => r.opponent);
+  const a = { ...base, id: 'r1', userId: 'u1', userName: 'U1', decision: 'K', rating: '<img src=x>' };
+  const b = { ...base, id: 'r2', userId: 'u2', userName: 'U2', decision: 'M', rating: null };
+  const html = renderDisagreements([a, b], false, DECK_LABEL_OF);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+});
