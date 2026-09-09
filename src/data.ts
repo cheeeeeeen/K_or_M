@@ -23,6 +23,11 @@ export function parseJsonl(text: string): { records: Record_[]; skipped: number[
       // 拖入的文件不经服务端 validate()，rating 是唯一会被直接渲染的数值字段，在入口挡住非法
       // 值（渲染层的 esc() 是纵深防御的第二层，不是替代——见 renderDisagreements 的转义测试）。
       if (!(r.rating === null || r.rating === undefined || (Number.isInteger(r.rating) && r.rating >= 1 && r.rating <= 5))) throw Error('评分无效');
+      // userName 若存在必须是字符串——render.mjs 的 userLabel() 会对它调用 .startsWith()，
+      // 非字符串会抛 TypeError；这发生在 analytics.ts 的 root.innerHTML 赋值之前，导致 DOM
+      // 停在旧内容、事件未重新绑定，且此后每次 render 都再抛一次，只能刷新页面恢复（spec §8
+      // 要求局部降级，绝不整页崩）。在入口挡住非法行，与上面的 rating 校验同样风格。
+      if (!(r.userName === undefined || typeof r.userName === 'string')) throw Error('用户名无效');
       // 缺失的 rating 归一为 null（而不是拒收整行——缺 rating 的记录本身是合法的旧数据）。
       // server/stats-core.mjs 的 statistics() 用 `rating !== null` 判定「已评分」，
       // undefined 会被误判为已评分，导致 rated 虚高、unrated 偏低，average/median 变成 NaN。

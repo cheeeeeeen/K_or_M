@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 import { parseJsonl } from '../src/data.ts';
 
@@ -321,4 +321,30 @@ test('renderOverview 对缺失 rating 字段的记录不产生字面量 NaN', ()
   const html = renderOverview(records);
   assert.doesNotMatch(html, /NaN/, '缺失 rating 的记录必须被当作未评分处理，不应污染均分/中位数');
   assert.match(html, /—/, '唯一一条 Keep 且未评分时均分与中位数应显示破折号，而非 NaN');
+});
+
+// 修复 3：拖入的文件不校验 userName 类型时，非字符串会让 userLabel() 里的
+// name.startsWith 抛出 TypeError，异常发生在 root.innerHTML 赋值之前，导致
+// 页面冻结在旧内容且事件不再绑定（spec §8 要求局部降级，绝不整页崩）。
+test('parseJsonl 拒绝非字符串 userName，其余字段合法的行不受影响', () => {
+  const text = [
+    JSON.stringify({ id: 'a', deckId: 'd', decision: 'K', userName: 'U1' }),
+    JSON.stringify({ id: 'b', deckId: 'd', decision: 'K', userName: 42 }),
+    JSON.stringify({ id: 'c', deckId: 'd', decision: 'K', userName: { bad: true } }),
+    JSON.stringify({ id: 'd2', deckId: 'd', decision: 'K' }), // userName 整体缺失是合法的匿名记录
+  ].join('\n');
+  const { records, skipped } = parseJsonl(text);
+  assert.deepEqual(records.map(r => r.id), ['a', 'd2'], 'userName 非字符串的行必须被跳过，undefined 仍然合法');
+  assert.deepEqual(skipped, [2, 3], '跳过的行号应对应第 2、3 行（非字符串 userName）');
+});
+
+test('userLabel 对非字符串输入健壮，返回可显示文本而不抛出', () => {
+  assert.doesNotThrow(() => userLabel(42));
+  assert.doesNotThrow(() => userLabel(null));
+  assert.doesNotThrow(() => userLabel(undefined));
+  assert.doesNotThrow(() => userLabel({ toString: () => 'x' }));
+  assert.equal(typeof userLabel(42), 'string');
+  // 正常路径（合法字符串）行为不变
+  assert.equal(userLabel('anon:12345678'), '旧匿名 12345678');
+  assert.equal(userLabel('U1'), 'U1');
 });

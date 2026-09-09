@@ -10,7 +10,14 @@ export const esc = value => String(value).replace(/[&<>"']/g, c =>
 // 分组令牌 -> 中文文案。令牌由 stats-core 的 groupKeys 产生，界面措辞只在这里出现。
 export const TURN_LABEL = { play: '先手', draw: '后手', unknown: '未记录先后手' };
 export const opponentLabel = type => type === 'none' ? '未指定对手' : type;
-export const userLabel = name => name.startsWith('anon:') ? '旧匿名 ' + name.slice(5, 13) : name;
+// name 正常情况下是字符串（parseJsonl 与服务端都已校验），但这里仍需健壮化：
+// data.ts 校验的是拖入文件的入口，防不住其他调用路径构造出的坏数据，一旦
+// name.startsWith 抛出 TypeError，会在 analytics.ts 的 root.innerHTML 赋值之前
+// 中断渲染，DOM 停在旧内容且事件不再重新绑定——只能刷新页面恢复（spec §8 要求
+// 局部降级，绝不整页崩）。非字符串输入在此转成可显示的文本而不抛错。
+export const userLabel = name => typeof name === 'string'
+  ? (name.startsWith('anon:') ? '旧匿名 ' + name.slice(5, 13) : name)
+  : String(name);
 
 const chip = (group, value, text, on, title = '') =>
   `<button class="chip" data-chip="${esc(group)}" data-value="${esc(value)}" data-chip-on="${on ? 1 : 0}"${
