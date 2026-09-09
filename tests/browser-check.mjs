@@ -188,7 +188,24 @@ try{
  await analytics.waitForFunction(()=>!!document.querySelector('[data-cross-row]'));
  const crossRows=await analytics.locator('[data-cross-row]').count();
  assert.ok(crossRows>=2,`按用户交叉应至少两行，当前 ${crossRows}`);
- assert.equal(await analytics.locator('.card').count(),5,'五个模块都应渲染');
+ assert.equal(await analytics.locator('.card').count(),6,'六个模块都应渲染');
+ // 套牌详情展开后不因筛选变化而塌陷（局部重绘，spec §7.1）
+ await analytics.locator('#f-split').selectOption('deck');
+ await analytics.waitForFunction(()=>document.querySelectorAll('[data-deck-expand]').length>0);
+ await analytics.locator('[data-deck-expand]').first().click();
+ await analytics.waitForFunction(()=>!!document.querySelector('.deck-detail'));
+ await analytics.locator('#f-sort').selectOption('name');
+ await analytics.waitForTimeout(200);
+ assert.ok(await analytics.locator('.deck-detail').count()>0,'改排序后套牌详情应仍展开');
+ // 点 chip 不应丢焦点（局部重绘的核心收益）
+ await analytics.locator('[data-chip="user"]').first().focus();
+ await analytics.locator('[data-chip="user"]').first().click();
+ await analytics.waitForTimeout(200);
+ assert.equal(await analytics.evaluate(()=>document.activeElement?.dataset?.chip),'user','点 chip 后焦点应留在该 chip 上');
+ // 重新计算：重新拉取部署数据并重算
+ await analytics.locator('#recompute').click();
+ await analytics.waitForFunction(()=>/已重新读取部署数据/.test(document.querySelector('#notices')?.textContent||''));
+ assert.match(await analytics.locator('#notices').innerText(),/已重新读取部署数据/);
  await analytics.setViewportSize({width:390,height:844});
  assert.equal(await analytics.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'390px 下不得横向溢出');
  assert.deepEqual(analyticsErrors,[]);

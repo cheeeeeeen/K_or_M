@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel, renderDeckList, renderDeckDetail, filterSummaryText } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 // 这里 import 的是 .ts 源文件，依赖 Node ≥22.18.0 默认开启的类型剥离
 // （type stripping）——这正是 spec §4.2 提到、原本要避开的方案之一
@@ -129,7 +129,10 @@ test('renderFacets 不拆分时退化为单组', () => {
 test('renderFacets 按套牌拆分时显示可读标签而非 deckId', () => {
   const html = renderFacets(FULL, 'deck', 'n', DECK_LABEL_OF);
   assert.match(html, /套牌 A/);
-  assert.doesNotMatch(html, /km1\.DECK/, 'deckId 不得直接出现在界面上');
+  // deckId 只能作为点击句柄留在 data 属性里，不得成为行标签的可见文字。
+  // （展开后的详情会把完整 deckId 作为可复制文本显示，那是刻意的，见 renderDeckDetail。）
+  assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), /km1\.DECK/, 'deckId 不得作为可见文字出现');
+  assert.match(html, /data-deck-expand="km1\.DECK1"/, 'deckId 作为展开句柄放在 data 属性里');
 });
 
 test('renderTurnOrder 复现全量向量并给出可判定的结论', () => {
@@ -168,7 +171,7 @@ test('renderCross 的其他交叉维度与关闭态', () => {
   assert.equal((byUser.match(/data-cross-row=/g) || []).length, 7);
   const byDeck = renderCross(FULL, 'deck', DECK_LABEL_OF);
   assert.match(byDeck, /套牌 A/);
-  assert.doesNotMatch(byDeck, /km1\.DECK/);
+  assert.doesNotMatch(byDeck.replace(/<[^>]+>/g, ' '), /km1\.DECK/, 'deckId 不得作为可见文字出现');
 });
 
 test('renderCross 对 se=0 的退化行不判定显著', () => {
@@ -371,4 +374,51 @@ test('renderFilterBar 按 open 参数折叠或展开筛选 chip', () => {
   assert.match(closed, /已选 \d+ \/ \d+ 项/, 'summary 文案应能看出这是筛选条件与命中情况');
   // 不显式传 open 时默认展开，保持既有测试与调用方在不关心折叠态时的行为不变
   assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /<details class="fchips" open>/);
+});
+
+test('renderDeckList 列出全部套牌与卡牌规模，并提供展开按钮', () => {
+  const html = renderDeckList(DESC, DECK_LABEL_OF);
+  assert.equal((html.match(/data-deck-row=/g) || []).length, 4);
+  assert.equal((html.match(/data-deck-expand=/g) || []).length, 4);
+  assert.match(html, /367 条/);
+  assert.match(html, /deckId 才是唯一标识/, '必须说明字母只是显示序号');
+  assert.doesNotMatch(html, /deck-detail/, '未指定展开项时不渲染详情');
+  // fixture 的匿名 deckId 解不开，规模列降级为「无法解析」而不抛错
+  assert.match(html, /无法解析/);
+  assert.match(renderDeckList({ users: [], decks: [], opponents: [] }, DECK_LABEL_OF), /没有套牌/);
+});
+
+test('renderDeckList 展开指定套牌时就地插入详情', () => {
+  const real = encodeDeck([['Forest', 24], ['Island', 36]]);
+  const desc = { users: [], opponents: [], decks: [{ token: fnv1a(real), deckId: real, count: 5 }] };
+  const closed = renderDeckList(desc, () => '套牌 A');
+  assert.match(closed, /2 种 \/ 60 张/);
+  assert.doesNotMatch(closed, /deck-detail/);
+  const open = renderDeckList(desc, () => '套牌 A', real);
+  assert.match(open, /deck-detail/);
+  assert.match(open, /Island/);
+  assert.ok(open.includes(real), '展开后必须给出完整 deckId 供跨部署复现');
+  assert.match(open, /收起/, '展开态按钮文案应变为收起');
+});
+
+test('renderDeckDetail 按数量降序列出全部卡牌，坏标识降级不抛错', () => {
+  const id = encodeDeck([['Forest', 20], ['Island', 30], ['Mox Opal', 4], ['Preordain', 6]]);
+  const html = renderDeckDetail(id);
+  const order = [...html.matchAll(/<span>([^<]+)<\/span><b>(\d+)<\/b>/g)].map(m => [m[1], Number(m[2])]);
+  assert.deepEqual(order, [['Island', 30], ['Forest', 20], ['Preordain', 6], ['Mox Opal', 4]]);
+  assert.ok(html.includes(id));
+  assert.match(renderDeckDetail('km1.@@@坏标识'), /无法解析/);
+  assert.doesNotThrow(() => renderDeckDetail('km1.DECK1'));
+});
+
+test('renderDeckDetail 转义牌名', () => {
+  const id = encodeDeck([['<img src=x>', 30], ['Island', 30]]);
+  const html = renderDeckDetail(id);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+});
+
+test('filterSummaryText 只有一处定义，供渲染与就地同步共用', () => {
+  assert.equal(filterSummaryText(26, 27), '筛选条件（用户 / 套牌 / 对手类型）· 已选 26 / 27 项');
+  assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), new RegExp(filterSummaryText(27, 27)));
 });

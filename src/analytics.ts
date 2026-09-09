@@ -1,7 +1,7 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash, encodeHash } from './filters.mjs';
-import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDisagreements, renderSources } from './render.mjs';
+import { esc, filterSummaryText, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDeckList, renderDisagreements, renderSources } from './render.mjs';
 import { loadServerRecords, readSourceFile, combine, type Record_, type Source } from './data';
 
 const root = document.querySelector<HTMLDivElement>('#analytics')!;
@@ -9,45 +9,71 @@ let sources: Source[] = [];
 let filters = emptyFilters();
 let deckLabels = new Map<string, string>();
 let ignoreOpponent = false;
+let notice = '';
+// 跨重绘保留的界面状态。#modules 每次筛选变化都会重建，这两项负责让用户
+// 已经展开的东西不被重建吞掉（见 spec §7.1 对局部重绘的要求）。
+const openScenes = new Set<string>();
+let expandedDeck = '';
+
+let desc: ReturnType<typeof describeDataset>;
+let shown: Record_[] = [];
+let total = 0;
 
 const dataset = () => combine(sources);
-
-function refreshDeckLabels(desc: ReturnType<typeof describeDataset>) {
-  deckLabels = new Map(desc.decks.map((d, i) => [d.token, '套牌 ' + String.fromCharCode(65 + i)]));
-}
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
+const hasLocal = () => sources.some(s => s.local);
 
 // 渲染层一律按 deckId 取标签；deckLabels 的键是 URL 令牌，只在这里做一次转换。
 const deckLabelOf = (deckId: string) => deckLabels.get(fnv1a(deckId)) || deckId.slice(0, 12);
 
-export function render() {
+function computeState() {
   const all = dataset();
-  const desc = describeDataset(all, fnv1a);
-  refreshDeckLabels(desc);
-  const shown = applyFilters(all, filters, fnv1a);
-  // spec §7.5：筛选栏窄屏折叠为可展开区块。render.mjs 必须保持纯函数（无 window），
-  // 所以宽窄判定在这里做，只把结果布尔值传给 renderFilterBar。
-  const filterBarOpen = window.matchMedia('(min-width: 641px)').matches;
-  root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
-    <span class="count">命中 ${shown.length} / ${all.length}</span></header>
-    ${renderSources(sources)}
-    ${notice ? `<p class="note">${esc(notice)}</p>` : ''}
-    ${sources.some(s => s.local) ? '<p class="note warn-banner">当前结果含本地文件数据，分享此链接时对方看到的结果可能不同。</p>' : ''}
-    <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf, filterBarOpen)}</div>
-    <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
-  bindFilterEvents(desc);
-  const hash = encodeHash(filters, sources.some(s => s.local));
-  if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname + location.search);
+  desc = describeDataset(all, fnv1a);
+  deckLabels = new Map(desc.decks.map((d, i) => [d.token, '套牌 ' + String.fromCharCode(65 + i)]));
+  shown = applyFilters(all, filters, fnv1a);
+  total = all.length;
 }
 
-function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
-  const toggle = (key: 'users' | 'decks' | 'opponents', all: string[], value: string) => {
-    const current = filters[key] ?? all;
-    const next = current.includes(value) ? current.filter(v => v !== value) : [...current, value];
-    // 取消到一个不剩时回到「全选」：空数组在 URL hash 里不可表示（spec §7.4 规定
-    // 显式空值按全选处理），若允许 [] 存在，刷新后会静默变回全选。
-    filters = { ...filters, [key]: (next.length === all.length || next.length === 0) ? null : next };
-    render();
-  };
+// 外壳只挂载一次。header 与其中的「重新计算」按钮此后不再被重建，
+// 所以它们的事件只需绑定一次，也不会在重绘中丢焦点。
+function mount() {
+  root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
+    <button id="recompute" class="quiet" title="重新读取部署数据并重算全部视图">重新计算</button>
+    <span class="count"></span></header>
+    <div id="sources"></div>
+    <div id="notices"></div>
+    <div id="filter-bar"></div>
+    <div id="modules"></div>`;
+  el('recompute')!.onclick = () => void recompute();
+}
+
+function paintCount() {
+  const c = root.querySelector('.ahead .count');
+  if (c) c.textContent = `命中 ${shown.length} / ${total}`;
+}
+
+function paintSources() {
+  el('sources')!.innerHTML = renderSources(sources);
+  el('notices')!.innerHTML =
+    (notice ? `<p class="note">${esc(notice)}</p>` : '') +
+    (hasLocal() ? '<p class="note warn-banner">当前结果含本地文件数据，分享此链接时对方看到的结果可能不同。</p>' : '');
+  const fileInput = el<HTMLInputElement>('source-file'), addBtn = el('add-source');
+  if (addBtn && fileInput) {
+    addBtn.onclick = () => fileInput.click();
+    fileInput.onchange = () => { void ingest([...(fileInput.files || [])]); fileInput.value = ''; };
+  }
+  root.querySelectorAll<HTMLButtonElement>('[data-remove-source]').forEach(b => {
+    b.onclick = () => { sources.splice(Number(b.dataset.removeSource), 1); paintAll(); };
+  });
+}
+
+// 筛选栏整体重建。只在数据集本身变化（首次加载、增删数据源、重新计算）时调用——
+// 筛选变化走 syncFilters()，不碰 DOM 结构，否则点 chip 会丢焦点、折叠区会塌陷。
+function paintFilters() {
+  // spec §7.5：筛选栏窄屏折叠。render.mjs 必须保持纯函数（无 window），
+  // 所以宽窄判定在这里做，只把结果布尔值传进去。
+  const open = window.matchMedia('(min-width: 641px)').matches;
+  el('filter-bar')!.innerHTML = renderFilterBar(desc, filters, deckLabelOf, open);
   root.querySelectorAll<HTMLButtonElement>('[data-chip]').forEach(b => {
     b.onclick = () => {
       const group = b.dataset.chip!, value = b.dataset.value!;
@@ -57,26 +83,98 @@ function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
     };
   });
   const sel = (id: string, key: 'turn' | 'split' | 'sort' | 'cross') => {
-    const el = document.getElementById(id) as HTMLSelectElement | null;
-    if (el) el.onchange = () => { filters = { ...filters, [key]: el.value || null }; render(); };
+    const e = el<HTMLSelectElement>(id);
+    if (e) e.onchange = () => { filters = { ...filters, [key]: e.value || null }; paintFiltered(); };
   };
   sel('f-turn', 'turn'); sel('f-split', 'split'); sel('f-sort', 'sort'); sel('f-cross', 'cross');
-  const reset = document.getElementById('f-reset');
-  if (reset) reset.onclick = () => { filters = emptyFilters(); render(); };
-  const ig = document.getElementById('d-ignore-opponent') as HTMLInputElement | null;
-  if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; render(); };
-  const fileInput = document.getElementById('source-file') as HTMLInputElement | null;
-  const addBtn = document.getElementById('add-source');
-  if (addBtn && fileInput) {
-    addBtn.onclick = () => fileInput.click();
-    fileInput.onchange = () => { void ingest([...(fileInput.files || [])]); fileInput.value = ''; };
-  }
-  root.querySelectorAll<HTMLButtonElement>('[data-remove-source]').forEach(b => {
-    b.onclick = () => { sources.splice(Number(b.dataset.removeSource), 1); render(); };
-  });
+  const reset = el('f-reset');
+  if (reset) reset.onclick = () => { filters = emptyFilters(); paintFiltered(); };
 }
 
-let notice = '';
+// 就地同步筛选栏状态：只改属性与文本，不动 DOM 结构。
+function syncFilters() {
+  const on = (list: string[] | null, v: string) => list === null || list.includes(v);
+  let count = 0, chips = 0;
+  root.querySelectorAll<HTMLButtonElement>('[data-chip]').forEach(b => {
+    const g = b.dataset.chip!, v = b.dataset.value!;
+    const list = g === 'user' ? filters.users : g === 'deck' ? filters.decks : filters.opponents;
+    const isOn = on(list, v);
+    b.dataset.chipOn = isOn ? '1' : '0';
+    chips++; if (isOn) count++;
+  });
+  const summary = root.querySelector('.fchips > summary');
+  if (summary) summary.textContent = filterSummaryText(count, chips);
+  const setSel = (id: string, value: string) => { const e = el<HTMLSelectElement>(id); if (e) e.value = value; };
+  setSel('f-turn', filters.turn ?? ''); setSel('f-split', filters.split);
+  setSel('f-cross', filters.cross); setSel('f-sort', filters.sort);
+}
+
+function paintModules() {
+  const box = el('modules')!;
+  box.innerHTML = renderOverview(shown)
+    + renderFacets(shown, filters.split, filters.sort, deckLabelOf, expandedDeck)
+    + renderTurnOrder(shown)
+    + renderCross(shown, filters.cross, deckLabelOf, expandedDeck)
+    + renderDeckList(desc, deckLabelOf, expandedDeck)
+    + renderDisagreements(shown, ignoreOpponent, deckLabelOf);
+  // 恢复展开态：重建后的 <details> 默认收起，按记下的集合还原。
+  box.querySelectorAll<HTMLDetailsElement>('[data-scene]').forEach(d => { d.open = openScenes.has(d.dataset.scene!); });
+  box.querySelectorAll<HTMLDetailsElement>('[data-scene]').forEach(d => {
+    d.ontoggle = () => { d.open ? openScenes.add(d.dataset.scene!) : openScenes.delete(d.dataset.scene!); };
+  });
+  box.querySelectorAll<HTMLButtonElement>('[data-deck-expand]').forEach(b => {
+    b.onclick = () => { const id = b.dataset.deckExpand!; expandedDeck = expandedDeck === id ? '' : id; paintModules(); };
+  });
+  const ig = el<HTMLInputElement>('d-ignore-opponent');
+  if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; paintModules(); };
+}
+
+function syncHash() {
+  const hash = encodeHash(filters, hasLocal());
+  if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname + location.search);
+}
+
+// 数据集变化：外壳之外全部重建。
+function paintAll() {
+  computeState();
+  paintCount(); paintSources(); paintFilters(); paintModules(); syncHash();
+}
+
+// 仅筛选变化：筛选栏 DOM 保持不动，只同步属性并重绘模块。
+function paintFiltered() {
+  computeState();
+  paintCount(); syncFilters(); paintModules(); syncHash();
+}
+
+function toggle(key: 'users' | 'decks' | 'opponents', all: string[], value: string) {
+  const current = filters[key] ?? all;
+  const next = current.includes(value) ? current.filter(v => v !== value) : [...current, value];
+  // 取消到一个不剩时回到「全选」：空数组在 URL hash 里不可表示（spec §7.4 规定
+  // 显式空值按全选处理），若允许 [] 存在，刷新后会静默变回全选。
+  filters = { ...filters, [key]: (next.length === all.length || next.length === 0) ? null : next };
+  paintFiltered();
+}
+
+// 重新读取部署数据并重算。拖入的本地数据源原样保留，只替换服务端那一个。
+async function recompute() {
+  const btn = el<HTMLButtonElement>('recompute')!;
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = '读取中…';
+  try {
+    const records = await loadServerRecords();
+    const next: Source = { name: '当前部署', records, local: false };
+    const i = sources.findIndex(s => !s.local);
+    if (i >= 0) sources[i] = next; else sources.unshift(next);
+    notice = `已重新读取部署数据：${records.length} 条`;
+  } catch (e) {
+    notice = (e as Error).message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+  paintAll();
+}
 
 // 逐文件读取，坏文件不影响其余文件；每个文件内部坏行由 parseJsonl 逐行跳过（见 data.ts
 // 顶部注释）——两层都是「能读多少读多少」，与服务端 import 的整批拒绝语义有意不同。
@@ -92,7 +190,7 @@ async function ingest(files: File[]) {
     }
   }
   notice = messages.join('；');
-  render();
+  paintAll();
 }
 
 for (const type of ['dragover', 'drop'] as const) {
@@ -104,13 +202,13 @@ for (const type of ['dragover', 'drop'] as const) {
 
 window.addEventListener('hashchange', () => {
   // boot() 完成前 sources 为空，此时 decodeHash 会因 available 为空而丢弃
-  // u/d/op，随后 render() 的 replaceState 会把残缺 hash 写回地址栏。
+  // u/d/op，随后 syncHash() 的 replaceState 会把残缺 hash 写回地址栏。
   if (!sources.length) return;
-  const all = dataset();
-  const next = decodeHash(location.hash, availableOf(describeDataset(all, fnv1a)));
+  const next = decodeHash(location.hash, availableOf(describeDataset(dataset(), fnv1a)));
   if (JSON.stringify(next) === JSON.stringify(filters)) return;
   filters = next;
-  render();
+  // 地址栏改动可能来自另一份数据集的链接，筛选栏也要跟着重建。
+  paintAll();
 });
 
 async function boot() {
@@ -121,10 +219,11 @@ async function boot() {
     filters = decodeHash(location.hash, availableOf(describeDataset(records, fnv1a)));
   } catch (e) {
     root.innerHTML = `<div class="error"><p>${esc((e as Error).message)}</p><button id="retry">重试</button></div>`;
-    document.getElementById('retry')!.onclick = () => void boot();
+    el('retry')!.onclick = () => void boot();
     return;
   }
-  render();
+  mount();
+  paintAll();
 }
 
 void boot();

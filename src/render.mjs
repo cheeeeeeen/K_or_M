@@ -1,7 +1,7 @@
 // 纯渲染：聚合结果 -> HTML 字符串。无 DOM 查询、无状态、无副作用，
 // 因此可以被 node --test 直接断言。所有图形用 CSS + HTML，不使用 SVG（spec §7.1）。
 
-import { deckSummary } from './deck.mjs';
+import { deckCards, deckSummary } from './deck.mjs';
 import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ, disagreements } from '../server/stats-core.mjs';
 
 export const esc = value => String(value).replace(/[&<>"']/g, c =>
@@ -33,6 +33,44 @@ const option = (value, text, current) =>
 // （spec §7.5）。render.mjs 必须保持纯函数，不能自己读 window，因此这个布尔值
 // 只能是参数，不能在这里计算。默认 true 是为了不 breaking 未显式传参的调用方
 // （例如既有测试），并非对屏宽的假设。
+// 折叠区标题文案。analytics.ts 在筛选变化时就地更新这段文字（不重建筛选栏 DOM，
+// 否则会丢焦点），所以文案必须只有这一处定义。
+export const filterSummaryText = (on, total) => `筛选条件（用户 / 套牌 / 对手类型）· 已选 ${on} / ${total} 项`;
+
+// 套牌详情：完整卡表 + 可复制的 deckId。
+// 只展示原始数据，不做任何推导性描述——线上页面不应依赖自动生成的文字。
+export function renderDeckDetail(deckId) {
+  let cards;
+  try { cards = deckCards(deckId); }
+  catch { return `<div class="deck-detail"><p class="muted small">套牌标识无法解析，无法显示卡表。</p></div>`; }
+  const sorted = [...cards].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return `<div class="deck-detail">
+    <div class="deck-cards">${sorted.map(([n, c]) => `<div class="deck-row"><span>${esc(n)}</span><b>${c}</b></div>`).join('')}</div>
+    <p class="flabel">套牌标识（deckId）· 跨部署复现用</p><code class="deckid">${esc(deckId)}</code>
+  </div>`;
+}
+
+const deckToggle = (deckId, open) =>
+  `<button class="deck-toggle" data-deck-expand="${esc(deckId)}" aria-expanded="${open}" title="查看这副牌的完整卡表">${open ? '收起' : '详情'}</button>`;
+
+// 套牌清单：一次列出全部套牌。字母只是显示序号，deckId 才是唯一标识。
+export function renderDeckList(desc, deckLabelOf, expandedDeck = '') {
+  if (!desc.decks.length) return `<section class="card"><h2>套牌</h2><p class="muted">当前数据集里没有套牌。</p></section>`;
+  return `<section class="card"><h2>套牌</h2>
+    <p class="note" style="border-top:0;padding-top:0;margin-top:0">字母只是按记录数排的显示序号，数据集变化时可能重排；<b>deckId 才是唯一标识</b>，跨部署复现同一手牌要用它。</p>
+    <div class="drow dhead"><span>套牌</span><span>卡牌</span><span>记录数</span><span></span><span></span></div>
+    ${desc.decks.map(d => {
+      const sum = safeSummary(d.deckId);
+      const open = d.deckId === expandedDeck;
+      return `<div class="drow" data-deck-row="${esc(deckLabelOf(d.deckId))}">
+        <span class="nm">${esc(deckLabelOf(d.deckId))}</span>
+        <span class="mono">${sum ? `${sum.kinds} 种 / ${sum.total} 张` : '无法解析'}</span>
+        <span class="mono">${d.count} 条</span>
+        ${deckToggle(d.deckId, open)}<span></span></div>${open ? renderDeckDetail(d.deckId) : ''}`;
+    }).join('')}
+  </section>`;
+}
+
 export function renderFilterBar(desc, filters, deckLabelOf, open = true) {
   const on = (list, value) => list === null || list.includes(value);
   const chipTotal = desc.users.length + desc.decks.length + desc.opponents.length;
@@ -41,7 +79,7 @@ export function renderFilterBar(desc, filters, deckLabelOf, open = true) {
     desc.opponents.filter(o => on(filters.opponents, o.type)).length;
   return `<div class="filters">
     <details class="fchips"${open ? ' open' : ''}>
-      <summary>筛选条件（用户 / 套牌 / 对手类型）· 已选 ${chipOn} / ${chipTotal} 项</summary>
+      <summary>${esc(filterSummaryText(chipOn, chipTotal))}</summary>
       <div class="fgroup"><span class="flabel">用户</span><div class="chips">${
         desc.users.map(u => chip('user', u.name, `${userLabel(u.name)} ${u.count}`, on(filters.users, u.name))).join('')
       }</div></div>
@@ -113,7 +151,7 @@ const facetLabel = (split, key, deckLabelOf) => {
   return userLabel(key);
 };
 
-export function renderFacets(records, split, sort, deckLabelOf) {
+export function renderFacets(records, split, sort, deckLabelOf, expandedDeck = '') {
   const keyFn = split === 'none' ? () => 'all' : groupKeys[split];
   const rows = aggregate(records, keyFn);
   if (!rows.length) return `<section class="card"><h2>分面对比</h2><p class="muted">当前筛选下没有可对比的数据。</p></section>`;
@@ -127,12 +165,16 @@ export function renderFacets(records, split, sort, deckLabelOf) {
   const title = { none: '整体', user: '按用户', deck: '按套牌', turn: '按先后手', opponent: '按对手类型' }[split] || '';
   return `<section class="card"><h2>分面对比 · ${esc(title)}</h2>
     <div class="frow fhead"><span>分组</span><span>Keep 率与 95% 置信区间</span><span>K 率</span><span>n</span><span>均分</span></div>
-    ${labelled.map(r => `<div class="frow" data-facet="${esc(r.label)}">
-      <span class="nm">${esc(r.label)}${r.total < LOW_SAMPLE ? ' <em class="warn">n&lt;10</em>' : ''}</span>
+    ${labelled.map(r => {
+      const openDeck = split === 'deck' && r.key === expandedDeck;
+      return `<div class="frow${split === 'deck' ? ' has-deck' : ''}" data-facet="${esc(r.label)}">
+      <span class="nm">${esc(r.label)}${r.total < LOW_SAMPLE ? ' <em class="warn">n&lt;10</em>' : ''}${
+        split === 'deck' ? ' ' + deckToggle(r.key, openDeck) : ''}</span>
       ${intervalBar(r.ci, r.total < LOW_SAMPLE)}
       <span class="mono">${pct(r.total ? r.keep / r.total : null)}</span>
       <span class="mono">${r.total}</span>
-      <span class="mono">${num(r.average)}</span></div>`).join('')}
+      <span class="mono">${num(r.average)}</span></div>${openDeck ? renderDeckDetail(r.key) : ''}`;
+    }).join('')}
     <p class="note">粗点是观测比例，横线是 95% Wilson 区间。区间重叠即表示两组在统计上分不开。n &lt; ${LOW_SAMPLE} 的分组已灰显。</p>
   </section>`;
 }
@@ -157,7 +199,7 @@ export function renderTurnOrder(records) {
     先后手由独立哈希域随机分配（sha256-play-draw-v1），与手牌质量独立，因此这是随机化对照而非相关性巧合。</p></section>`;
 }
 
-export function renderCross(records, cross, deckLabelOf) {
+export function renderCross(records, cross, deckLabelOf, expandedDeck = '') {
   if (cross === 'none') return `<section class="card"><h2>维度影响 · 交叉</h2><p class="muted">未启用交叉维度。</p></section>`;
   const rows = crosstab(records, groupKeys[cross], groupKeys.turn, ['play', 'draw'])
     .sort((a, b) => (b.diff?.diff ?? -Infinity) - (a.diff?.diff ?? -Infinity));
@@ -191,14 +233,16 @@ export function renderCross(records, cross, deckLabelOf) {
       const low = r.cells.some(c => c.total < LOW_SAMPLE);
       const d = r.diff;
       const clamp = v => Math.max(0, Math.min(100, 50 + v * 100 * 0.5 / 0.7));
+      const openDeck = cross === 'deck' && r.key === expandedDeck;
       return `<div class="crow${low ? ' low-sample' : ''}" data-cross-row="${esc(label(r.key))}">
-        <span class="nm">${esc(label(r.key))}${low ? ' <em class="warn">n&lt;10</em>' : ''}</span>
+        <span class="nm">${esc(label(r.key))}${low ? ' <em class="warn">n&lt;10</em>' : ''}${
+          cross === 'deck' ? ' ' + deckToggle(r.key, openDeck) : ''}</span>
         ${cell(r.cells[0])}${cell(r.cells[1])}
         <div class="track diff">${d ? `<div class="dfill" style="left:${Math.min(50, clamp(d.diff))}%;width:${Math.abs(clamp(d.diff) - 50)}%"></div><div class="zero"></div>
           <div class="ci" style="left:${clamp(d.lo)}%;width:${clamp(d.hi) - clamp(d.lo)}%"></div>
           <div class="cap" style="left:${clamp(d.lo)}%"></div><div class="cap" style="left:${clamp(d.hi)}%"></div>
           <div class="dot" style="left:${clamp(d.diff)}%"></div>` : '<div class="zero"></div>'}</div>
-        <span class="mono">${d ? signed(d.diff) : '—'}</span></div>`;
+        <span class="mono">${d ? signed(d.diff) : '—'}</span></div>${openDeck ? renderDeckDetail(r.key) : ''}`;
     }).join('')}
     <p class="note">右侧填充自零点延伸到差值，圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
     想真正测量对手影响：换一个对手集合标识重放同一段起手编号。手牌与先后手由 (deckId, seed, index) 锁死不变，只有对手会变，那才是配对实验。</p>
