@@ -17,7 +17,10 @@ const child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,POR
 let browser;
 try{
  await new Promise((resolve,reject)=>{child.stdout.once('data',resolve);child.once('error',reject);child.once('exit',()=>reject(Error('Test server exited')));});
- browser=await chromium.launch({headless:true,channel:'msedge'});
+ // PLAYWRIGHT_CHANNEL 覆盖浏览器通道；默认 msedge 保持原有行为。
+ // 没装 Edge 的机器可用 PLAYWRIGHT_CHANNEL=chrome，或设为空串使用 Playwright 自带的 Chromium。
+ const channel=process.env.PLAYWRIGHT_CHANNEL ?? 'msedge';
+ browser=await chromium.launch({headless:true,...(channel?{channel}:{})});
  const page=await browser.newPage({viewport:{width:1440,height:1050}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{Object.defineProperty(Crypto.prototype,'randomUUID',{value:undefined});});
