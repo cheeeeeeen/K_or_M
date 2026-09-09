@@ -52,3 +52,15 @@
 .banner.warn-banner { border-color: #d90; background: #fffaf0; }
 .note.good { border-top-color: #6a6; }
 @media (max-width: 640px) { .crow { grid-template-columns: 6rem 3.5rem 3.5rem 1fr; } .crow > :nth-child(5) { display: none; } }
+
+.scene summary { display: grid; grid-template-columns: 1fr 10rem 3.5rem 4rem; gap: .5rem; align-items: center; font-size: .75rem; padding: .35rem 0; border-top: 1px solid #eee; cursor: pointer; }
+.scene .hand { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split { display: flex; height: 10px; border-radius: 2px; overflow: hidden; border: 1px solid #eee; }
+.split .k { background: #dfe9df; } .split .m { background: #f0dede; }
+.matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .4rem; margin: .4rem 0 .6rem; }
+.matrix .cell { border: 1px solid #eee; border-radius: 6px; padding: .35rem .5rem; }
+.matrix .k { color: #276; } .matrix .m { color: #a44; }
+.handfull { font-size: .72rem; margin: .3rem 0; }
+.small { font-size: .65rem; }
+.toggle { font-size: .72rem; display: flex; gap: .3rem; align-items: center; margin-bottom: .5rem; }
+@media (max-width: 640px) { .scene summary { grid-template-columns: 1fr 3.5rem; } .scene summary > :nth-child(2), .scene summary > :nth-child(4) { display: none; } }

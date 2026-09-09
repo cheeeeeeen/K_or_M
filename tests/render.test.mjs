@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
@@ -173,4 +173,39 @@ test('renderCross 对 se=0 的退化行不判定显著', () => {
   const html = renderCross(rows, 'opponent', DECK_LABEL_OF);
   assert.doesNotMatch(html, /Infinity/);
   assert.doesNotMatch(html, /NaN/);
+});
+
+test('renderDisagreements 列出重叠手牌并按分歧度排序', () => {
+  const html = renderDisagreements(FULL, false, DECK_LABEL_OF);
+  assert.equal((html.match(/data-scene=/g) || []).length, 36);
+  assert.match(html, /36 手有重叠/);
+  const dissents = [...html.matchAll(/data-dissent="([\d.]+)"/g)].map(m => Number(m[1]));
+  assert.deepEqual(dissents, [...dissents].sort((a, b) => b - a));
+  assert.ok(dissents[0] > 0);
+  assert.match(html, /忽略对手集合差异/);
+});
+
+test('renderDisagreements 展开矩阵含每人决定与星级', () => {
+  const html = renderDisagreements(FULL, false, DECK_LABEL_OF);
+  assert.match(html, /Keep/); assert.match(html, /Mulligan/);
+  assert.match(html, /U1/);
+  assert.doesNotMatch(html, /km1\.DECK/, 'deckId 不得直接出现');
+});
+
+test('renderDisagreements 的空状态与 ignoreOpponent', () => {
+  const empty = renderDisagreements([], false, DECK_LABEL_OF);
+  assert.match(empty, /还没有/);
+  assert.doesNotMatch(empty, /NaN/);
+  const loose = renderDisagreements(FULL, true, DECK_LABEL_OF);
+  assert.equal((loose.match(/data-scene=/g) || []).length, 35);
+});
+
+test('renderDisagreements 转义手牌里的危险字符', () => {
+  const base = FULL.find(r => r.opponent);
+  const nasty = JSON.stringify(['<img src=x>', 'B', 'C', 'D', 'E', 'F', 'G']);
+  const a = { ...base, id: 'x1', handKey: nasty, userId: 'u1', userName: 'U1', decision: 'K' };
+  const b = { ...base, id: 'x2', handKey: nasty, userId: 'u2', userName: 'U2', decision: 'M', rating: null };
+  const html = renderDisagreements([a, b], false, DECK_LABEL_OF);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
 });

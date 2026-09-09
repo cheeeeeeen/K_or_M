@@ -1,13 +1,14 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash } from './filters.mjs';
-import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross } from './render.mjs';
+import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDisagreements } from './render.mjs';
 import { loadServerRecords, combine, type Record_, type Source } from './data';
 
 const root = document.querySelector<HTMLDivElement>('#analytics')!;
 let sources: Source[] = [];
 let filters = emptyFilters();
 let deckLabels = new Map<string, string>();
+let ignoreOpponent = false;
 
 const dataset = () => combine(sources);
 
@@ -26,7 +27,7 @@ export function render() {
   root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
     <span class="count">命中 ${shown.length} / ${all.length}</span></header>
     <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf)}</div>
-    <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}</div>`;
+    <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
   bindFilterEvents(desc);
 }
 
@@ -54,6 +55,8 @@ function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
   sel('f-turn', 'turn'); sel('f-split', 'split'); sel('f-sort', 'sort'); sel('f-cross', 'cross');
   const reset = document.getElementById('f-reset');
   if (reset) reset.onclick = () => { filters = emptyFilters(); render(); };
+  const ig = document.getElementById('d-ignore-opponent') as HTMLInputElement | null;
+  if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; render(); };
 }
 
 async function boot() {

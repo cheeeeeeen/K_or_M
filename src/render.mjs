@@ -2,7 +2,7 @@
 // 因此可以被 node --test 直接断言。所有图形用 CSS + HTML，不使用 SVG（spec §7.1）。
 
 import { deckSummary } from './deck.mjs';
-import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ } from '../server/stats-core.mjs';
+import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ, disagreements } from '../server/stats-core.mjs';
 
 export const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -180,5 +180,38 @@ export function renderCross(records, cross, deckLabelOf) {
     }).join('')}
     <p class="note">色块深浅随 Keep 率；右侧圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
     想真正测量对手影响：换一个对手集合标识重放同一段起手编号。手牌与先后手由 (deckId, seed, index) 锁死不变，只有对手会变，那才是配对实验。</p>
+  </section>`;
+}
+
+// handKey 是排序后七张牌的 JSON 数组字符串。解析失败时退回原文（已转义）。
+const handNames = handKey => { try { const a = JSON.parse(handKey); return Array.isArray(a) ? a : [handKey]; } catch { return [handKey]; } };
+
+// deckLabelOf 是 (deckId) => 可读标签 的闭包，由页面注入；
+// 这里不直接接受标签 Map，因为 Map 的键是 FNV 令牌而非 deckId。
+export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
+  const rows = disagreements(records, { ignoreOpponent });
+  const head = `<section class="card"><h2>同手分歧榜</h2>
+    <label class="toggle"><input type="checkbox" id="d-ignore-opponent"${ignoreOpponent ? ' checked' : ''}> 忽略对手集合差异</label>`;
+  if (!rows.length) {
+    return `${head}<p class="muted">当前筛选下还没有被两人以上评价过的同一手牌。需要至少两位用户对相同套牌、相同起手编号做出决定。</p></section>`;
+  }
+  const split = rows.filter(r => r.dissent > 0).length;
+  return `${head}
+    <p class="note">${rows.length} 手有重叠 · ${split} 手有分歧。按分歧度降序，完全一致的沉底。</p>
+    ${rows.map(r => {
+      const names = handNames(r.sample.handKey);
+      const scene = [TURN_LABEL[r.sample.scenario ? (r.sample.scenario.onPlay ? 'play' : 'draw') : 'unknown'],
+                     opponentLabel(r.sample.opponent ? r.sample.opponent.type : 'none')].join(' · ');
+      return `<details class="scene" data-scene="${esc(r.sample.handKey)}" data-dissent="${r.dissent.toFixed(4)}">
+        <summary><span class="hand">${names.slice(0, 3).map(esc).join(' / ')}${names.length > 3 ? ` …${names.length} 张` : ''}</span>
+          <span class="mono">${esc(scene)}</span><span class="mono">${r.users} 人</span>
+          <span class="split"><i class="k" style="width:${r.keep / r.total * 100}%"></i><i class="m" style="width:${r.mulligan / r.total * 100}%"></i></span></summary>
+        <p class="handfull">${names.map(esc).join(' / ')}</p>
+        <p class="muted small">${esc(deckLabelOf(r.sample.deckId))}</p>
+        <div class="matrix">${r.records.map(x => `<div class="cell">
+          <div class="mono small">${esc(userLabel(x.userName ?? ('anon:' + x.userId)))}</div>
+          <b class="${x.decision === 'K' ? 'k' : 'm'}">${x.decision === 'K' ? 'Keep' : 'Mulligan'}${x.rating ? ' · ' + x.rating + ' ★' : ''}</b></div>`).join('')}</div>
+      </details>`;
+    }).join('')}
   </section>`;
 }
