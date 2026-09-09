@@ -5,6 +5,12 @@ import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
 import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources, userLabel } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
+// 这里 import 的是 .ts 源文件，依赖 Node ≥22.18.0 默认开启的类型剥离
+// （type stripping）——这正是 spec §4.2 提到、原本要避开的方案之一
+// （"--experimental-strip-types" 实验特性）。之所以在这里可以接受：类型剥离自
+// Node 22.18.0 起默认开启（无需实验性 flag），而 22.18.0 正是 package.json
+// engines.node 的下限，所以在声明的最低 Node 版本上就能直接跑通。若将来要把
+// engines.node 的下限降到 22.18.0 以下，就需要把 parseJsonl 移到 .mjs。
 import { parseJsonl } from '../src/data.ts';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
