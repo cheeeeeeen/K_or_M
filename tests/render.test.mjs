@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
 import { esc, renderFilterBar } from '../src/render.mjs';
+import { encodeDeck } from '../server/core.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
   .split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
@@ -40,10 +41,19 @@ test('renderFilterBar 转义用户名，不产生注入', () => {
 });
 
 test('renderFilterBar 显示套牌张数，且解码失败时降级而不抛出', () => {
-  const good = renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF);
-  assert.match(good, /张/, '套牌 chip 应显示总张数');
+  // 能解码的套牌显示总张数。这里显式构造而不用 fixture——fixture 的 deckId 是
+  // 匿名化占位符（km1.DECK1），payload 长度使 base64 非法，按设计不可解码。
+  const real = encodeDeck([['Forest', 24], ['Island', 36]]);
+  const decodable = { users: [], opponents: [], decks: [{ token: fnv1a(real), deckId: real, count: 7 }] };
+  const good = renderFilterBar(decodable, emptyFilters(), () => '套牌 A');
+  assert.match(good, /60 张/);
+  assert.match(good, /7 条/);
+  assert.match(good, /套牌 A/);
+  // 解码失败时降级为「无法解析」，不抛出、不影响其余 chip 内容
   const broken = { users: [], opponents: [], decks: [{ token: 'deadbeef', deckId: 'km1.@@@坏标识', count: 3 }] };
   const html = renderFilterBar(broken, emptyFilters(), () => '套牌 X');
   assert.match(html, /无法解析/);
   assert.match(html, /3 条/);
+  // fixture 的匿名化 deckId 同样走降级路径，整页不受影响
+  assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /无法解析/);
 });
