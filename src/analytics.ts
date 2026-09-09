@@ -1,8 +1,8 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash, encodeHash } from './filters.mjs';
-import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDisagreements } from './render.mjs';
-import { loadServerRecords, combine, type Record_, type Source } from './data';
+import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDisagreements, renderSources } from './render.mjs';
+import { loadServerRecords, readSourceFile, combine, type Record_, type Source } from './data';
 
 const root = document.querySelector<HTMLDivElement>('#analytics')!;
 let sources: Source[] = [];
@@ -26,6 +26,8 @@ export function render() {
   const shown = applyFilters(all, filters, fnv1a);
   root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
     <span class="count">命中 ${shown.length} / ${all.length}</span></header>
+    ${renderSources(sources)}
+    ${notice ? `<p class="note">${esc(notice)}</p>` : ''}
     ${sources.some(s => s.local) ? '<p class="note warn-banner">当前结果含本地文件数据，分享此链接时对方看到的结果可能不同。</p>' : ''}
     <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf)}</div>
     <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
@@ -60,6 +62,41 @@ function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
   if (reset) reset.onclick = () => { filters = emptyFilters(); render(); };
   const ig = document.getElementById('d-ignore-opponent') as HTMLInputElement | null;
   if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; render(); };
+  const fileInput = document.getElementById('source-file') as HTMLInputElement | null;
+  const addBtn = document.getElementById('add-source');
+  if (addBtn && fileInput) {
+    addBtn.onclick = () => fileInput.click();
+    fileInput.onchange = () => { void ingest([...(fileInput.files || [])]); fileInput.value = ''; };
+  }
+  root.querySelectorAll<HTMLButtonElement>('[data-remove-source]').forEach(b => {
+    b.onclick = () => { sources.splice(Number(b.dataset.removeSource), 1); render(); };
+  });
+}
+
+let notice = '';
+
+// 逐文件读取，坏文件不影响其余文件；每个文件内部坏行由 parseJsonl 逐行跳过（见 data.ts
+// 顶部注释）——两层都是「能读多少读多少」，与服务端 import 的整批拒绝语义有意不同。
+async function ingest(files: File[]) {
+  const messages: string[] = [];
+  for (const file of files) {
+    try {
+      const source = await readSourceFile(file);
+      sources.push(source);
+      messages.push(`${file.name}：读入 ${source.records.length} 条${source.skipped.length ? `，跳过 ${source.skipped.length} 行（第 ${source.skipped.slice(0, 5).join('、')} 行等）` : ''}`);
+    } catch (e) {
+      messages.push((e as Error).message);
+    }
+  }
+  notice = messages.join('；');
+  render();
+}
+
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, e => {
+    e.preventDefault();
+    if (type === 'drop') void ingest([...((e as DragEvent).dataTransfer?.files || [])]);
+  });
 }
 
 window.addEventListener('hashchange', () => {

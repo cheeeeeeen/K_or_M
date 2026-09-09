@@ -10,6 +10,9 @@ export type Record_ = {
 
 export type Source = { name: string; records: Record_[]; local: boolean };
 
+// 逐行跳过并报告行号，能读多少读多少——这与 server/store.mjs 的 import（`validate` 抛出即整批
+// 拒绝）故意相反：那条路径写库，必须严格；这里是只读探索视图，读者更需要「读到了多少」而不是
+// 「要么全有要么全无」。不要把这条差异当成 bug 修掉。
 export function parseJsonl(text: string): { records: Record_[]; skipped: number[] } {
   const records: Record_[] = [], skipped: number[] = [];
   text.split(/\r?\n/).forEach((line, i) => {
@@ -17,6 +20,9 @@ export function parseJsonl(text: string): { records: Record_[]; skipped: number[
     try {
       const r = JSON.parse(line);
       if (!r || typeof r.id !== 'string' || typeof r.deckId !== 'string' || !['K', 'M'].includes(r.decision)) throw Error('字段缺失');
+      // 拖入的文件不经服务端 validate()，rating 是唯一会被直接渲染的数值字段，在入口挡住非法
+      // 值（渲染层的 esc() 是纵深防御的第二层，不是替代——见 renderDisagreements 的转义测试）。
+      if (!(r.rating === null || r.rating === undefined || (Number.isInteger(r.rating) && r.rating >= 1 && r.rating <= 5))) throw Error('评分无效');
       records.push(r);
     } catch { skipped.push(i + 1); }
   });
@@ -30,3 +36,12 @@ export async function loadServerRecords(): Promise<Record_[]> {
 }
 
 export const combine = (sources: Source[]): Record_[] => mergeRecords(sources.map(s => s.records));
+
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+export async function readSourceFile(file: File): Promise<Source & { skipped: number[] }> {
+  if (file.size > MAX_FILE_BYTES) throw Error(`${file.name} 超过 20 MB，无法读取`);
+  const { records, skipped } = parseJsonl(await file.text());
+  if (!records.length) throw Error(`${file.name} 里没有可用的决定记录`);
+  return { name: file.name, records, local: true, skipped };
+}

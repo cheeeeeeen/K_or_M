@@ -228,3 +228,14 @@ export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
     }).join('')}
   </section>`;
 }
+
+// 数据源条：部署源 + 每个拖入的本地文件。只有本地源可移除（部署源是基线，不可撤销）。
+// 文件名来自用户选择的文件系统，是注入面，必须经 esc()。
+export function renderSources(sources) {
+  return `<div class="sources">
+    ${sources.map((s, i) => `<span class="chip source">${esc(s.name)} · ${s.records.length} 条${
+      s.local ? `<button data-remove-source="${i}" title="移除">×</button>` : ''}</span>`).join('')}
+    <button id="add-source" class="chip">＋ 拖入或选择 JSONL</button>
+    <input type="file" id="source-file" accept=".jsonl,.ndjson,.json" hidden multiple>
+  </div>`;
+}

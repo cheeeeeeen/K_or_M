@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar, renderTurnOrder, renderCross, renderDisagreements, renderSources } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
+import { parseJsonl } from '../src/data.ts';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
   .split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
@@ -253,4 +254,36 @@ test('renderDisagreements 转义矩阵单元格里的评分，防止注入', () 
   const html = renderDisagreements([a, b], false, DECK_LABEL_OF);
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img/);
+});
+
+test('renderSources 列出数据源与移除按钮', () => {
+  const html = renderSources([
+    { name: '当前部署', records: new Array(438), local: false },
+    { name: 'k-or-m.jsonl', records: new Array(12), local: true },
+  ]);
+  assert.match(html, /当前部署/); assert.match(html, /438/);
+  assert.match(html, /k-or-m\.jsonl/); assert.match(html, /12/);
+  assert.equal((html.match(/data-remove-source=/g) || []).length, 1, '只有本地源可移除');
+  assert.match(renderSources([{ name: '当前部署', records: [], local: false }]), /拖入/);
+});
+
+test('renderSources 转义文件名', () => {
+  const html = renderSources([{ name: '<img src=x>.jsonl', records: [], local: true }]);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+});
+
+test('parseJsonl 拒绝非法评分但保留其余合法行——拖入文件不经服务端 validate()，rating 是唯一直接渲染的数值字段', () => {
+  const text = [
+    JSON.stringify({ id: 'a', deckId: 'd', decision: 'K', rating: 3 }),
+    JSON.stringify({ id: 'b', deckId: 'd', decision: 'K', rating: 0 }),
+    JSON.stringify({ id: 'c', deckId: 'd', decision: 'K', rating: 6 }),
+    JSON.stringify({ id: 'd', deckId: 'd', decision: 'K', rating: 2.5 }),
+    JSON.stringify({ id: 'e', deckId: 'd', decision: 'K', rating: '3' }),
+    JSON.stringify({ id: 'f', deckId: 'd', decision: 'M', rating: null }),
+    JSON.stringify({ id: 'g', deckId: 'd', decision: 'M' }),
+  ].join('\n');
+  const { records, skipped } = parseJsonl(text);
+  assert.deepEqual(records.map(r => r.id), ['a', 'f', 'g'], '只有评分为 null/undefined 或 1-5 整数的行通过');
+  assert.deepEqual(skipped, [2, 3, 4, 5], '非法评分逐行跳过并报告行号，不影响其余合法行');
 });
