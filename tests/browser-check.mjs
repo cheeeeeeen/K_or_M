@@ -166,7 +166,7 @@ try{
  const analyticsErrors=[];analytics.on('pageerror',e=>analyticsErrors.push(e.message));
  await analytics.goto('http://127.0.0.1:3001/analytics.html');
  await analytics.locator('#filter-bar').waitFor();
- assert.match(await analytics.locator('.ahead .count').innerText(),/命中 \d+ \/ \d+/);
+ assert.match(await analytics.locator('.ahead .count').innerText(),/全部 \d+ 条决定/,'未筛选时应直接说总数');
  // spec §7.5：筛选栏窄屏折叠，宽屏（本测试用 1440px）默认展开。这里按视口宽度
  // 显式断言并在展开态之外兜底展开一次，避免折叠状态下点击隐藏的 chip 而挂起。
  assert.equal(await analytics.locator('details.fchips').evaluate(el=>el.open),true,'1440px 宽度下筛选 chip 默认应展开');

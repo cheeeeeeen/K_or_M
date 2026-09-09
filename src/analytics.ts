@@ -64,7 +64,8 @@ function mount() {
 
 function paintCount() {
   const c = root.querySelector('.ahead .count');
-  if (c) c.textContent = `命中 ${shown.length} / ${total}`;
+  // 全选时两个数字相等，`438 / 438` 只是噪音——直接说总数。
+  if (c) c.textContent = shown.length === total ? `全部 ${total} 条决定` : `${shown.length} / ${total} 条决定`;
 }
 
 function paintSources() {
