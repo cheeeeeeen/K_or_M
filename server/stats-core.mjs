@@ -62,3 +62,40 @@ export function bonferroniZ(m, alpha = 0.05) {
   if (!Number.isInteger(m) || m < 1) throw Error('比较次数无效');
   return probit(1 - alpha / (2 * m));
 }
+
+// 一条决定的「自然键」：同一用户在同一套牌、同一手牌、同一先后手、
+// 同一对手场景下只应存在一条决定。服务端 store.mjs 已用 UNIQUE 约束保证，
+// 但多个数据源(服务器 + 拖入的文件)合并时必须在前端再做一次。
+const naturalKey = r => JSON.stringify([
+  r.deckId, r.handKey,
+  r.scenario ? [r.scenario.algorithm, r.scenario.onPlay] : null,
+  r.opponent ? [r.opponent.algorithm, r.opponent.setId, r.opponent.type] : null,
+  r.userId,
+]);
+
+// 合并多个数据源：先按 id 去重，再按自然键去重，两轮都取 updatedAt 较新者，
+// 相等时保留先加入的(即 lists 中靠前的源优先)。
+//
+// 注意：这与 server/store.mjs 的 import 语义故意不同。那里遇到内容冲突会
+// 保留本地记录并把冲突 id 报告给用户，因为那是写库路径，必须保守；
+// 这里是只读的探索视图，取新更符合直觉。改动此处前请先读 spec §5.2。
+export function mergeRecords(lists) {
+  const pick = (map, key, r) => {
+    const prev = map.get(key);
+    if (!prev || r.updatedAt > prev.updatedAt) map.set(key, r);
+  };
+  const byId = new Map();
+  for (const list of lists) for (const r of list) pick(byId, r.id, r);
+  const byNatural = new Map();
+  for (const r of byId.values()) pick(byNatural, naturalKey(r), r);
+  return [...byNatural.values()];
+}
+
+// 分组键函数。返回稳定的英文令牌而非中文文案——界面文案由前端映射，
+// 这样这些函数可以被测试，也不会把 UI 措辞钉死在统计层。
+export const groupKeys = {
+  user: r => r.userName ?? ('anon:' + r.userId),
+  deck: r => r.deckId,
+  turn: r => r.scenario ? (r.scenario.onPlay ? 'play' : 'draw') : 'unknown',
+  opponent: r => r.opponent ? r.opponent.type : 'none',
+};

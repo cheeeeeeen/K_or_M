@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wilson, diffCI, probit, bonferroniZ } from '../server/stats-core.mjs';
+import { readFileSync } from 'node:fs';
+import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics } from '../server/stats-core.mjs';
 
 const pct = x => Number((x * 100).toFixed(1));
+const load = name => readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8')
+  .split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
+const FULL = load('decisions'), SUBSET = load('decisions-subset');
 
 test('wilson 区间：边界与已知值', () => {
   assert.equal(wilson(0, 0), null);
@@ -60,4 +64,62 @@ test('Devoted Druid 未通过 15 组校正，Simic Neoform 的近似已失效', 
   assert.ok(Math.abs(druid.z) < bonferroniZ(15), '未校正显著但校正后应出局');
   const simic = diffCI(4, 5, 1, 8);
   assert.ok(simic.hi > 1, '上界溢出 100% 即为正态近似失效的信号');
+});
+
+test('fixture 锁住已知统计量', () => {
+  assert.equal(FULL.length, 438);
+  assert.equal(SUBSET.length, 368);
+  const s = statistics(FULL);
+  assert.equal(s.total, 438);
+  assert.equal(s.keep, 221);
+  assert.equal(s.mulligan, 217);
+  assert.deepEqual(s.stars, [6, 27, 78, 77, 32]);
+  assert.equal(s.unrated, 1);
+  assert.equal(s.rated, 220);
+  assert.equal(Number(s.average.toFixed(4)), 3.4636);
+  assert.equal(s.median, 3);
+});
+
+test('mergeRecords：子集合并不产生重复，且与顺序无关', () => {
+  assert.equal(mergeRecords([FULL]).length, 438);
+  assert.equal(mergeRecords([FULL, SUBSET]).length, 438);
+  assert.equal(mergeRecords([SUBSET, FULL]).length, 438);
+  assert.equal(mergeRecords([SUBSET, SUBSET]).length, 368);
+  assert.equal(mergeRecords([]).length, 0);
+  assert.deepEqual(statistics(mergeRecords([FULL, SUBSET])), statistics(FULL));
+});
+
+test('mergeRecords：同 id 取 updatedAt 较新者，相等时保留先加入的', () => {
+  const base = FULL[0];
+  const older = { ...base, decision: 'M', rating: null, updatedAt: '2020-01-01T00:00:00.000Z' };
+  const newer = { ...base, decision: 'K', rating: 5, updatedAt: '2030-01-01T00:00:00.000Z' };
+  assert.equal(mergeRecords([[older], [newer]])[0].decision, 'K');
+  assert.equal(mergeRecords([[newer], [older]])[0].decision, 'K');
+  const tieA = { ...base, decision: 'K', rating: 1 }, tieB = { ...base, decision: 'M', rating: null };
+  assert.equal(mergeRecords([[tieA], [tieB]])[0].rating, 1);
+});
+
+test('mergeRecords：不同 id 但同一自然键时也去重', () => {
+  const base = FULL.find(r => r.opponent);
+  const twin = { ...base, id: '11111111-1111-4111-8111-111111111111', updatedAt: '2030-01-01T00:00:00.000Z', decision: 'M', rating: null };
+  const merged = mergeRecords([[base], [twin]]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].decision, 'M');
+  // 换一个用户就不再是同一自然键
+  const otherUser = { ...twin, userId: '22222222-2222-4222-8222-222222222222', userName: 'UX' };
+  assert.equal(mergeRecords([[base], [otherUser]]).length, 2);
+});
+
+test('groupKeys：四个维度的分组令牌，v2 记录不被丢弃', () => {
+  const counts = k => { const m = new Map(); for (const r of FULL) m.set(k(r), (m.get(k(r)) || 0) + 1); return m; };
+  assert.deepEqual([...counts(groupKeys.user).values()].sort((a, b) => b - a), [368, 36, 22, 8, 2, 1, 1]);
+  assert.deepEqual([...counts(groupKeys.deck).values()].sort((a, b) => b - a), [367, 68, 2, 1]);
+  const turn = counts(groupKeys.turn);
+  assert.equal(turn.get('play'), 233);
+  assert.equal(turn.get('draw'), 205);
+  assert.equal(turn.get('unknown'), undefined);
+  const opp = counts(groupKeys.opponent);
+  assert.equal(opp.get('none'), 24, 'v2 记录必须落进 none 组而不是被丢弃');
+  assert.equal(opp.size, 16, '15 种对手类型 + none');
+  assert.equal([...opp.values()].reduce((a, b) => a + b, 0), 438, '分组不得丢记录');
 });
