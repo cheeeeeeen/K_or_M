@@ -174,8 +174,10 @@ export function renderCross(records, cross, deckLabelOf) {
   // 溢出到 +109%），因此不计入「通过」，与该行被灰显为「n<10」的视觉约定保持一致。
   const survivors = testable.filter(r => !r.cells.some(c => c.total < LOW_SAMPLE) && Math.abs(r.diff.z) >= threshold);
   const label = key => cross === 'deck' ? deckLabelOf(key) : cross === 'opponent' ? opponentLabel(key) : userLabel(key);
-  const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}"
-    style="background:rgba(90,140,90,${c.total ? (c.keep / c.total * 0.35).toFixed(3) : 0})">${
+  // 纯文本，与「分面对比」的 K 率 / N / 均分 列同一视觉语言。
+  // 这里不做色彩编码：全页只用「灰底轨道 + 淡绿填充 + 圆点端点」三种元素表达比例，
+  // 可变透明度色块是本模块独有的第四种，与其余区块不一致。
+  const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}">${
     c.total ? pct(c.keep / c.total) : '—'}<small>${c.keep}/${c.total}</small></span>`;
   return `<section class="card"><h2>维度影响 · 先后手 × ${esc({ opponent: '对手类型', user: '用户', deck: '套牌' }[cross])}</h2>
     <p class="banner${survivors.length ? '' : ' warn-banner'}">${
@@ -192,13 +194,13 @@ export function renderCross(records, cross, deckLabelOf) {
       return `<div class="crow${low ? ' low-sample' : ''}" data-cross-row="${esc(label(r.key))}">
         <span class="nm">${esc(label(r.key))}${low ? ' <em class="warn">n&lt;10</em>' : ''}</span>
         ${cell(r.cells[0])}${cell(r.cells[1])}
-        <div class="track diff">${d ? `<div class="zero"></div>
+        <div class="track diff">${d ? `<div class="dfill" style="left:${Math.min(50, clamp(d.diff))}%;width:${Math.abs(clamp(d.diff) - 50)}%"></div><div class="zero"></div>
           <div class="ci" style="left:${clamp(d.lo)}%;width:${clamp(d.hi) - clamp(d.lo)}%"></div>
           <div class="cap" style="left:${clamp(d.lo)}%"></div><div class="cap" style="left:${clamp(d.hi)}%"></div>
           <div class="dot" style="left:${clamp(d.diff)}%"></div>` : '<div class="zero"></div>'}</div>
         <span class="mono">${d ? signed(d.diff) : '—'}</span></div>`;
     }).join('')}
-    <p class="note">色块深浅随 Keep 率；右侧圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
+    <p class="note">右侧填充自零点延伸到差值，圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
     想真正测量对手影响：换一个对手集合标识重放同一段起手编号。手牌与先后手由 (deckId, seed, index) 锁死不变，只有对手会变，那才是配对实验。</p>
   </section>`;
 }

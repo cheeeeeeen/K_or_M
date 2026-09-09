@@ -32,7 +32,9 @@
 
 .frow { display: grid; grid-template-columns: 9rem 1fr 4rem 3rem 3rem; gap: .5rem; align-items: center; padding: .2rem 0; font-size: .8rem; }
 .fhead { font-size: .65rem; text-transform: uppercase; opacity: .5; border-bottom: 1px solid #eee; padding-bottom: .3rem; }
-.track { position: relative; height: 16px; background: #f7f7f7; border: 1px solid #eee; border-radius: 3px; }
+/* overflow:hidden 让圆点/端点刻度在贴到刻度边缘时被轨道整齐裁掉，而不是挂在框外。
+   触发场景：比例为 0 或 1（分面对比），以及差值超出 ±70 个百分点的刻度范围（交叉表）。 */
+.track { position: relative; height: 16px; background: #f7f7f7; border: 1px solid #eee; border-radius: 3px; overflow: hidden; }
 .track.empty { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 4px, #f0f0f0 4px, #f0f0f0 8px); }
 .track.low-sample { opacity: .42; }
 .fill { position: absolute; inset: 0 auto 0 0; background: #dfe9df; border-radius: 3px 0 0 3px; }
@@ -45,11 +47,13 @@
 
 .crow { display: grid; grid-template-columns: 9rem 4.5rem 4.5rem 1fr 3.5rem; gap: .5rem; align-items: center; padding: .2rem 0; font-size: .8rem; }
 .chead { font-size: .65rem; text-transform: uppercase; opacity: .5; border-bottom: 1px solid #eee; padding-bottom: .3rem; }
-.cellv { text-align: center; border-radius: 4px; padding: 2px 0; font-size: .72rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.cellv { text-align: right; font-size: .72rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .cellv small { display: block; font-size: .58rem; opacity: .6; }
 .cellv.low-sample { opacity: .45; }
 .crow.low-sample { opacity: .5; }
 .track.diff .zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #bbb; }
+/* 差值填充：自零点延伸到差值。与其余区块的 .fill 同色，只是起点不是左边缘。 */
+.dfill { position: absolute; top: 0; bottom: 0; background: #dfe9df; }
 .banner { font-size: .72rem; line-height: 1.55; border: 1px solid #e5e5e5; border-radius: 8px; padding: .5rem .65rem; margin-bottom: .6rem; }
 .banner.warn-banner, .note.warn-banner { border-color: #d90; background: #fffaf0; }
 .note.good { border-top-color: #6a6; }
