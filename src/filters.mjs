@@ -62,3 +62,31 @@ export function decodeHash(hash, available) {
   if (SORTS.includes(sort)) filters.sort = sort;
   return filters;
 }
+
+// 汇总当前数据集里每个维度真实存在的取值及其记录数，用于渲染筛选栏
+// 以及校验 URL hash 里的引用。
+export function describeDataset(records, deckToken) {
+  const users = new Map(), decks = new Map(), opponents = new Map();
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  for (const r of records) {
+    bump(users, groupKeys.user(r));
+    const t = deckToken(r.deckId);
+    if (!decks.has(t)) decks.set(t, { token: t, deckId: r.deckId, count: 0 });
+    decks.get(t).count++;
+    bump(opponents, groupKeys.opponent(r));
+  }
+  const byCount = (a, b) => b.count - a.count;
+  return {
+    // 显式字段名而非通用的「计算属性键」写法：后者会让 tsc 在消费方（analytics.ts）
+    // 把 name/type 推断丢失成索引签名，报 TS2339。运行期输出与写法无关，只是为了类型检查。
+    users: [...users].map(([name, count]) => ({ name, count })).sort(byCount),
+    decks: [...decks.values()].sort(byCount),
+    opponents: [...opponents].map(([type, count]) => ({ type, count })).sort(byCount),
+  };
+}
+
+export const availableOf = desc => ({
+  users: new Set(desc.users.map(u => u.name)),
+  deckTokens: new Map(desc.decks.map(d => [d.token, d.deckId])),
+  opponents: new Set(desc.opponents.map(o => o.type)),
+});

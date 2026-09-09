@@ -1,1 +1,15 @@
 #analytics { max-width: 1080px; margin: 0 auto; padding: 1rem; }
+
+.ahead { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; }
+.ahead h1 { font-size: 1.1rem; margin: 0; }
+.ahead .count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .7; }
+.filters { position: sticky; top: 0; background: #fff; padding: .75rem 0; border-bottom: 1px solid #e5e5e5; z-index: 2; }
+.fgroup { display: flex; gap: .5rem; align-items: baseline; margin-bottom: .4rem; flex-wrap: wrap; }
+.flabel { font-size: .75rem; opacity: .6; min-width: 4.5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .25rem; }
+.chip { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid #ddd; background: transparent; cursor: pointer; }
+.chip[data-chip-on="1"] { border-color: #333; background: #f0f0f0; font-weight: 600; }
+.fcontrols { gap: 1rem; }
+.fcontrols label { font-size: .75rem; display: flex; gap: .3rem; align-items: center; }
+.error { padding: 1rem; border: 1px solid #c00; border-radius: 8px; }
+@media (max-width: 640px) { .flabel { min-width: 100%; } }

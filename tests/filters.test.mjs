@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
-import { emptyFilters, applyFilters, encodeHash, decodeHash } from '../src/filters.mjs';
+import { emptyFilters, applyFilters, encodeHash, decodeHash, describeDataset, availableOf } from '../src/filters.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
   .split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
@@ -65,4 +65,26 @@ test('hash 中的非法枚举值退回默认，空值视为全选', () => {
 test('含本地文件时 hash 带 local 标记', () => {
   assert.match(encodeHash({ ...emptyFilters(), turn: 'play' }, true), /(^|&)local=1(&|$)/);
   assert.doesNotMatch(encodeHash({ ...emptyFilters(), turn: 'play' }, false), /local=1/);
+});
+
+test('describeDataset 汇总各维度取值与计数', () => {
+  const desc = describeDataset(FULL, token);
+  assert.deepEqual(desc.users.map(u => u.count), [368, 36, 22, 8, 2, 1, 1]);
+  assert.deepEqual(desc.decks.map(d => d.count), [367, 68, 2, 1]);
+  assert.equal(desc.opponents.length, 16);
+  assert.equal(desc.opponents.reduce((n, o) => n + o.count, 0), 438);
+  assert.ok(desc.decks.every(d => /^[0-9a-f]{8}$/.test(d.token)));
+  assert.equal(new Set(desc.decks.map(d => d.token)).size, 4, '令牌不得碰撞');
+  const empty = describeDataset([], token);
+  assert.deepEqual(empty, { users: [], decks: [], opponents: [] });
+});
+
+test('availableOf 产出 decodeHash 需要的集合', () => {
+  const a = availableOf(describeDataset(FULL, token));
+  assert.ok(a.users.has('U1'));
+  assert.equal(a.deckTokens.size, 4);
+  assert.ok(a.opponents.has('none'));
+  const back = decodeHash('#u=U1&split=deck', a);
+  assert.deepEqual(back.users, ['U1']);
+  assert.equal(back.split, 'deck');
 });

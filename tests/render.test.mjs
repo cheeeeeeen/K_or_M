@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fnv1a } from '../src/deck.mjs';
+import { emptyFilters, describeDataset } from '../src/filters.mjs';
+import { esc, renderFilterBar } from '../src/render.mjs';
+
+const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
+  .split(/\r?\n/).filter(s => s.trim()).map(s => JSON.parse(s));
+const DESC = describeDataset(FULL, fnv1a);
+// 全部渲染函数统一接受 deckLabelOf(deckId)——deckId 是记录里的原始字段，
+// 而 describeDataset 产出的 token 只服务于 URL，两者不可混用。
+const DECK_NAMES = new Map(DESC.decks.map((d, i) => [d.deckId, '套牌 ' + String.fromCharCode(65 + i)]));
+const DECK_LABEL_OF = id => DECK_NAMES.get(id) || id;
+
+test('esc 转义全部五个危险字符', () => {
+  assert.equal(esc('<script>&"\'</script>'), '&lt;script&gt;&amp;&quot;&#39;&lt;/script&gt;');
+  assert.equal(esc(42), '42');
+  assert.equal(esc(null), 'null');
+});
+
+test('renderFilterBar 列出全部维度取值并标记选中态', () => {
+  const html = renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF);
+  assert.match(html, /U1/);
+  assert.match(html, /368/);
+  assert.match(html, /套牌 A/);
+  assert.match(html, /Izzet Prowess/);
+  assert.match(html, /未指定对手/, 'none 令牌必须显示为中文文案');
+  assert.equal((html.match(/data-chip-on="1"/g) || []).length, DESC.users.length + DESC.decks.length + DESC.opponents.length,
+    '空筛选 = 全选，所有 chip 都应为选中态');
+  const narrowed = renderFilterBar(DESC, { ...emptyFilters(), users: ['U1'] }, DECK_LABEL_OF);
+  assert.equal((narrowed.match(/data-chip-on="1"/g) || []).length, 1 + DESC.decks.length + DESC.opponents.length);
+});
+
+test('renderFilterBar 转义用户名，不产生注入', () => {
+  const desc = { users: [{ name: '<img src=x onerror=alert(1)>', count: 1 }], decks: [], opponents: [] };
+  const html = renderFilterBar(desc, emptyFilters(), () => '');
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+});
+
+test('renderFilterBar 显示套牌张数，且解码失败时降级而不抛出', () => {
+  const good = renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF);
+  assert.match(good, /张/, '套牌 chip 应显示总张数');
+  const broken = { users: [], opponents: [], decks: [{ token: 'deadbeef', deckId: 'km1.@@@坏标识', count: 3 }] };
+  const html = renderFilterBar(broken, emptyFilters(), () => '套牌 X');
+  assert.match(html, /无法解析/);
+  assert.match(html, /3 条/);
+});
