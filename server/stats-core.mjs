@@ -103,8 +103,10 @@ export const groupKeys = {
 const bucket = (map, key) => { let a = map.get(key); if (!a) map.set(key, a = []); return a; };
 
 // 按 keyFn 分组并对每组求统计量与 Wilson 区间。
-// 键为 undefined / null 的记录被跳过；分组键函数应当返回稳定令牌
-// （见 groupKeys），因此正常路径上不会有记录被丢弃。
+// 键为 null/undefined 的记录会被跳过。分组键函数在合法记录上返回稳定令牌（见 groupKeys）。
+// 注意 groupKeys.deck 直接透传 deckId，不像 user/turn/opponent 有兜底，因此依赖调用方保证
+// deckId 是字符串：服务端由 DB NOT NULL 约束保证，拖入的本地文件由前端入口解析（parseJsonl）
+// 拒收 typeof r.deckId !== 'string' 的行。
 export function aggregate(records, keyFn, z = 1.96) {
   const groups = new Map();
   for (const r of records) {
@@ -121,6 +123,8 @@ export function aggregate(records, keyFn, z = 1.96) {
 // 二维交叉。columns 显式给出，因此 cells 与 columns 等长同序，
 // 缺失的格子是真实的空组（total 0）而不是数组里的洞——渲染层可以直接按位取。
 // 恰好两列时给出两格之差的区间；其他列数不计算差值，避免暗示某种默认配对。
+// 注意：colKeyFn 返回值不在 columns 里的记录会被整体跳过（既不建行也不计入任何计数），
+// 因此传入不完整的 columns 会静默丢数据。
 export function crosstab(records, rowKeyFn, colKeyFn, columns, z = 1.96) {
   const rows = new Map();
   for (const r of records) {
