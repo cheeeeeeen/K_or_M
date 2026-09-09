@@ -348,3 +348,21 @@ test('userLabel 对非字符串输入健壮，返回可显示文本而不抛出'
   assert.equal(userLabel('anon:12345678'), '旧匿名 12345678');
   assert.equal(userLabel('U1'), 'U1');
 });
+
+// 修复 4：spec §7.5 要求筛选栏在窄屏折叠为可展开区块。renderFilterBar 必须保持
+// 纯函数，因此宽窄判定由调用方（analytics.ts）通过 window.matchMedia 得到后
+// 以 open 参数传入，这里只验证 open=false/true 产出不同的 <details> 结构。
+test('renderFilterBar 按 open 参数折叠或展开筛选 chip', () => {
+  const closed = renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF, false);
+  const open = renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF, true);
+  assert.match(open, /<details class="fchips" open>/, 'open=true 时 <details> 应带 open 属性');
+  assert.doesNotMatch(closed, /<details class="fchips" open>/, 'open=false 时 <details> 不应带 open 属性');
+  assert.match(closed, /<details class="fchips">/);
+  // <details> 折叠只是浏览器原生的视觉隐藏，标记内容本身不会消失——
+  // 两种状态下 chip 内容应完全一致，只有 open 属性不同。
+  assert.equal((closed.match(/data-chip=/g) || []).length, (open.match(/data-chip=/g) || []).length,
+    '折叠态下 chip 仍应在标记里，只是默认不展开');
+  assert.match(closed, /已选 \d+ \/ \d+ 项/, 'summary 文案应能看出这是筛选条件与命中情况');
+  // 不显式传 open 时默认展开，保持既有测试与调用方在不关心折叠态时的行为不变
+  assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /<details class="fchips" open>/);
+});

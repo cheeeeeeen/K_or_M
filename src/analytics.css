@@ -4,6 +4,8 @@
 .ahead h1 { font-size: 1.1rem; margin: 0; }
 .ahead .count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .7; }
 .filters { position: sticky; top: 0; background: #fff; padding: .75rem 0; border-bottom: 1px solid #e5e5e5; z-index: 2; }
+.fchips summary { font-size: .75rem; opacity: .75; cursor: pointer; padding: .2rem 0; user-select: none; }
+.fchips[open] summary { margin-bottom: .3rem; opacity: 1; }
 .fgroup { display: flex; gap: .5rem; align-items: baseline; margin-bottom: .4rem; flex-wrap: wrap; }
 .flabel { font-size: .75rem; opacity: .6; min-width: 4.5rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .25rem; }

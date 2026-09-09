@@ -29,21 +29,32 @@ const safeSummary = deckId => { try { return deckSummary(deckId); } catch { retu
 const option = (value, text, current) =>
   `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(text)}</option>`;
 
-export function renderFilterBar(desc, filters, deckLabelOf) {
+// open: 窄屏折叠 / 宽屏展开的初始态，由调用方通过 window.matchMedia 决定后传入
+// （spec §7.5）。render.mjs 必须保持纯函数，不能自己读 window，因此这个布尔值
+// 只能是参数，不能在这里计算。默认 true 是为了不 breaking 未显式传参的调用方
+// （例如既有测试），并非对屏宽的假设。
+export function renderFilterBar(desc, filters, deckLabelOf, open = true) {
   const on = (list, value) => list === null || list.includes(value);
+  const chipTotal = desc.users.length + desc.decks.length + desc.opponents.length;
+  const chipOn = desc.users.filter(u => on(filters.users, u.name)).length +
+    desc.decks.filter(d => on(filters.decks, d.token)).length +
+    desc.opponents.filter(o => on(filters.opponents, o.type)).length;
   return `<div class="filters">
-    <div class="fgroup"><span class="flabel">用户</span><div class="chips">${
-      desc.users.map(u => chip('user', u.name, `${userLabel(u.name)} ${u.count}`, on(filters.users, u.name))).join('')
-    }</div></div>
-    <div class="fgroup"><span class="flabel">套牌</span><div class="chips">${
-      desc.decks.map(d => { const sum = safeSummary(d.deckId);
-        return chip('deck', d.token, `${deckLabelOf(d.deckId)} · ${sum ? sum.total + ' 张' : '无法解析'} · ${d.count} 条`,
-          on(filters.decks, d.token), sum ? sum.top.join(' / ') : '套牌标识无法解析');
-      }).join('')
-    }</div></div>
-    <div class="fgroup"><span class="flabel">对手类型</span><div class="chips">${
-      desc.opponents.map(o => chip('opponent', o.type, `${opponentLabel(o.type)} ${o.count}`, on(filters.opponents, o.type))).join('')
-    }</div></div>
+    <details class="fchips"${open ? ' open' : ''}>
+      <summary>筛选条件（用户 / 套牌 / 对手类型）· 已选 ${chipOn} / ${chipTotal} 项</summary>
+      <div class="fgroup"><span class="flabel">用户</span><div class="chips">${
+        desc.users.map(u => chip('user', u.name, `${userLabel(u.name)} ${u.count}`, on(filters.users, u.name))).join('')
+      }</div></div>
+      <div class="fgroup"><span class="flabel">套牌</span><div class="chips">${
+        desc.decks.map(d => { const sum = safeSummary(d.deckId);
+          return chip('deck', d.token, `${deckLabelOf(d.deckId)} · ${sum ? sum.total + ' 张' : '无法解析'} · ${d.count} 条`,
+            on(filters.decks, d.token), sum ? sum.top.join(' / ') : '套牌标识无法解析');
+        }).join('')
+      }</div></div>
+      <div class="fgroup"><span class="flabel">对手类型</span><div class="chips">${
+        desc.opponents.map(o => chip('opponent', o.type, `${opponentLabel(o.type)} ${o.count}`, on(filters.opponents, o.type))).join('')
+      }</div></div>
+    </details>
     <div class="fgroup fcontrols">
       <label>先后手<select id="f-turn">${option('', '全部', filters.turn ?? '')}${option('play', '先手', filters.turn ?? '')}${option('draw', '后手', filters.turn ?? '')}</select></label>
       <label>拆分依据<select id="f-split">${[['none', '不拆分'], ['user', '按用户'], ['deck', '按套牌'], ['turn', '按先后手'], ['opponent', '按对手类型']].map(([v, t]) => option(v, t, filters.split)).join('')}</select></label>

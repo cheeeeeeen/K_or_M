@@ -24,12 +24,15 @@ export function render() {
   const desc = describeDataset(all, fnv1a);
   refreshDeckLabels(desc);
   const shown = applyFilters(all, filters, fnv1a);
+  // spec §7.5：筛选栏窄屏折叠为可展开区块。render.mjs 必须保持纯函数（无 window），
+  // 所以宽窄判定在这里做，只把结果布尔值传给 renderFilterBar。
+  const filterBarOpen = window.matchMedia('(min-width: 641px)').matches;
   root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
     <span class="count">命中 ${shown.length} / ${all.length}</span></header>
     ${renderSources(sources)}
     ${notice ? `<p class="note">${esc(notice)}</p>` : ''}
     ${sources.some(s => s.local) ? '<p class="note warn-banner">当前结果含本地文件数据，分享此链接时对方看到的结果可能不同。</p>' : ''}
-    <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf)}</div>
+    <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf, filterBarOpen)}</div>
     <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
   bindFilterEvents(desc);
   const hash = encodeHash(filters, sources.some(s => s.local));
