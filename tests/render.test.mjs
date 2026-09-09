@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar, renderOverview, pct } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct, renderFacets, intervalBar } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
@@ -84,4 +84,43 @@ test('renderOverview 处理空集与全 Mulligan', () => {
   const allM = renderOverview(FULL.filter(r => r.decision === 'M'));
   assert.doesNotMatch(allM, /NaN/);
   assert.match(allM, /—/, '没有已评分 Keep 时均分显示破折号');
+});
+
+test('intervalBar 的观测点与区间端点落在正确位置', () => {
+  const html = intervalBar({ p: 0.5, lo: 0.4, hi: 0.6 }, false);
+  assert.match(html, /left:\s*50%/);
+  assert.match(html, /left:\s*40%/);
+  assert.ok(html.includes('20%'), '区间宽度 hi-lo = 20%');
+  assert.doesNotMatch(html, /low-sample/);
+  assert.match(intervalBar({ p: 0.5, lo: 0.4, hi: 0.6 }, true), /low-sample/);
+});
+
+test('renderFacets 按用户拆分，小样本被标记', () => {
+  const html = renderFacets(FULL, 'user', 'rate', DECK_LABEL_OF);
+  assert.match(html, /U1/);
+  assert.match(html, /368/);
+  assert.match(html, /48\.9%/);
+  assert.equal((html.match(/low-sample/g) || []).length, 4, 'n 为 8、2、1、1 的四组应被标记');
+});
+
+test('renderFacets 的排序模式', () => {
+  const order = html => [...html.matchAll(/data-facet="([^"]*)"/g)].map(m => m[1]);
+  const byRate = order(renderFacets(FULL, 'user', 'rate', DECK_LABEL_OF));
+  const byN = order(renderFacets(FULL, 'user', 'n', DECK_LABEL_OF));
+  const byName = order(renderFacets(FULL, 'user', 'name', DECK_LABEL_OF));
+  assert.equal(byN[0], 'U1', '按样本量排序时最大组在首位');
+  assert.notDeepEqual(byRate, byN);
+  assert.deepEqual(byName, [...byName].sort());
+});
+
+test('renderFacets 不拆分时退化为单组', () => {
+  const html = renderFacets(FULL, 'none', 'rate', DECK_LABEL_OF);
+  assert.equal((html.match(/data-facet=/g) || []).length, 1);
+  assert.match(html, /全部/);
+});
+
+test('renderFacets 按套牌拆分时显示可读标签而非 deckId', () => {
+  const html = renderFacets(FULL, 'deck', 'n', DECK_LABEL_OF);
+  assert.match(html, /套牌 A/);
+  assert.doesNotMatch(html, /km1\.DECK/, 'deckId 不得直接出现在界面上');
 });

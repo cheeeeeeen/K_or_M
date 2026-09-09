@@ -27,3 +27,16 @@
 .sbar i { position: absolute; inset: 0 auto 0 0; background: #999; border-radius: 2px; }
 .mono { font-variant-numeric: tabular-nums; text-align: right; }
 .muted { opacity: .6; }
+
+.frow { display: grid; grid-template-columns: 9rem 1fr 4rem 3rem 3rem; gap: .5rem; align-items: center; padding: .2rem 0; font-size: .8rem; }
+.fhead { font-size: .65rem; text-transform: uppercase; opacity: .5; border-bottom: 1px solid #eee; padding-bottom: .3rem; }
+.track { position: relative; height: 16px; background: #f7f7f7; border: 1px solid #eee; border-radius: 3px; }
+.track.empty { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 4px, #f0f0f0 4px, #f0f0f0 8px); }
+.track.low-sample { opacity: .42; }
+.fill { position: absolute; inset: 0 auto 0 0; background: #dfe9df; border-radius: 3px 0 0 3px; }
+.ci { position: absolute; top: 7px; height: 2px; background: #555; }
+.cap { position: absolute; top: 3px; width: 2px; height: 10px; background: #555; }
+.dot { position: absolute; top: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #222; border: 1.5px solid #fff; }
+.warn { font-style: normal; font-size: .6rem; border: 1px solid #d90; color: #a70; border-radius: 3px; padding: 0 3px; }
+.note { font-size: .7rem; opacity: .6; border-top: 1px solid #eee; padding-top: .5rem; margin-top: .5rem; line-height: 1.5; }
+@media (max-width: 640px) { .frow { grid-template-columns: 6rem 1fr 3rem; } .frow > :nth-child(n+4) { display: none; } }
