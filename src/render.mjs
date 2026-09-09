@@ -2,6 +2,7 @@
 // 因此可以被 node --test 直接断言。所有图形用 CSS + HTML，不使用 SVG（spec §7.1）。
 
 import { deckSummary } from './deck.mjs';
+import { statistics, wilson } from '../server/stats-core.mjs';
 
 export const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,4 +44,30 @@ export function renderFilterBar(desc, filters, deckLabelOf) {
       <button id="f-reset" class="quiet">重置筛选</button>
     </div>
   </div>`;
+}
+
+export const pct = x => x === null || x === undefined || Number.isNaN(x) ? '—' : (x * 100).toFixed(1) + '%';
+export const fmtCI = ci => ci ? `95% [${(ci.lo * 100).toFixed(1)}, ${(ci.hi * 100).toFixed(1)}]` : '样本不足';
+const num = (x, digits = 2) => x === null || x === undefined ? '—' : x.toFixed(digits);
+
+const starRow = (label, count, denominator) =>
+  `<div class="srow"><span>${esc(label)}</span><div class="sbar"><i style="width:${denominator ? count / denominator * 100 : 0}%"></i></div>
+   <span class="mono">${pct(denominator ? count / denominator : null)} <small>(${count})</small></span></div>`;
+
+export function renderOverview(records) {
+  const s = statistics(records);
+  if (!s.total) return `<section class="card"><h2>概览</h2><p class="muted">当前筛选下还没有决定。放宽筛选条件试试。</p></section>`;
+  const ci = wilson(s.keep, s.total);
+  return `<section class="card"><h2>概览</h2>
+    <div class="stats">
+      <div class="stat"><b>${s.total}</b><small>决定</small></div>
+      <div class="stat"><b>${pct(s.keep / s.total)}</b><small>Keep · ${esc(fmtCI(ci))}</small></div>
+      <div class="stat"><b>${num(s.average)}</b><small>均分 · 中位 ${num(s.median, 1)}</small></div>
+      <div class="stat"><b>${s.rated}</b><small>已评分 Keep</small></div>
+    </div>
+    <div class="km2"><i class="k" style="width:${s.keep / s.total * 100}%">KEEP ${s.keep}</i><i class="m" style="width:${s.mulligan / s.total * 100}%">MULLIGAN ${s.mulligan}</i></div>
+    <p class="flabel">星级分布（分母 = 全部 Keep ${s.keep}）</p>
+    ${[5, 4, 3, 2, 1].map(n => starRow(n + ' ★', s.stars[n - 1], s.keep)).join('')}
+    ${starRow('未评分', s.unrated, s.keep)}
+  </section>`;
 }

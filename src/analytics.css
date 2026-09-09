@@ -13,3 +13,17 @@
 .fcontrols label { font-size: .75rem; display: flex; gap: .3rem; align-items: center; }
 .error { padding: 1rem; border: 1px solid #c00; border-radius: 8px; }
 @media (max-width: 640px) { .flabel { min-width: 100%; } }
+
+.card { border: 1px solid #e5e5e5; border-radius: 12px; padding: 1rem; margin: .75rem 0; }
+.card h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; opacity: .6; margin: 0 0 .75rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .75rem; margin-bottom: .75rem; }
+.stat b { display: block; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.stat small { opacity: .6; font-size: .7rem; }
+.km2 { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid #e5e5e5; }
+.km2 i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: .65rem; font-weight: 600; }
+.km2 .k { background: #dfe9df; } .km2 .m { background: #f2f2f2; }
+.srow { display: grid; grid-template-columns: 3rem 1fr 6rem; gap: .5rem; align-items: center; font-size: .75rem; margin: 2px 0; }
+.sbar { height: 8px; background: #f2f2f2; border-radius: 2px; position: relative; }
+.sbar i { position: absolute; inset: 0 auto 0 0; background: #999; border-radius: 2px; }
+.mono { font-variant-numeric: tabular-nums; text-align: right; }
+.muted { opacity: .6; }

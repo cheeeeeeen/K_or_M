@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnv1a } from '../src/deck.mjs';
 import { emptyFilters, describeDataset } from '../src/filters.mjs';
-import { esc, renderFilterBar } from '../src/render.mjs';
+import { esc, renderFilterBar, renderOverview, pct } from '../src/render.mjs';
 import { encodeDeck } from '../server/core.mjs';
 
 const FULL = readFileSync(new URL('./fixtures/decisions.jsonl', import.meta.url), 'utf8')
@@ -56,4 +56,32 @@ test('renderFilterBar 显示套牌张数，且解码失败时降级而不抛出'
   assert.match(html, /3 条/);
   // fixture 的匿名化 deckId 同样走降级路径，整页不受影响
   assert.match(renderFilterBar(DESC, emptyFilters(), DECK_LABEL_OF), /无法解析/);
+});
+
+test('pct 与空值', () => {
+  assert.equal(pct(0.505), '50.5%');
+  assert.equal(pct(1), '100.0%');
+  assert.equal(pct(null), '—');
+});
+
+test('renderOverview 呈现固定向量', () => {
+  const html = renderOverview(FULL);
+  assert.match(html, /438/);
+  assert.match(html, /50\.5%/);
+  assert.match(html, /45\.8/); assert.match(html, /55\.1/);
+  assert.match(html, /3\.46/);
+  assert.match(html, /221/); assert.match(html, /217/);
+  // 星级分母必须是全部 Keep（221），不是总记录数
+  assert.match(html, /35\.3%/, '3 星 78/221 = 35.3%');
+  assert.match(html, /34\.8%/, '4 星 77/221 = 34.8%');
+  assert.match(html, /未评分/);
+});
+
+test('renderOverview 处理空集与全 Mulligan', () => {
+  const empty = renderOverview([]);
+  assert.match(empty, /还没有/);
+  assert.doesNotMatch(empty, /NaN/);
+  const allM = renderOverview(FULL.filter(r => r.decision === 'M'));
+  assert.doesNotMatch(allM, /NaN/);
+  assert.match(allM, /—/, '没有已评分 Keep 时均分显示破折号');
 });
