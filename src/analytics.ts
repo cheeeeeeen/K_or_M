@@ -1,6 +1,6 @@
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
-import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash } from './filters.mjs';
+import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash, encodeHash } from './filters.mjs';
 import { esc, renderFilterBar, renderOverview, renderFacets, renderTurnOrder, renderCross, renderDisagreements } from './render.mjs';
 import { loadServerRecords, combine, type Record_, type Source } from './data';
 
@@ -26,9 +26,12 @@ export function render() {
   const shown = applyFilters(all, filters, fnv1a);
   root.innerHTML = `<header class="ahead"><a href="/">← 返回实验台</a><h1>分析控制台</h1>
     <span class="count">命中 ${shown.length} / ${all.length}</span></header>
+    ${sources.some(s => s.local) ? '<p class="note warn-banner">当前结果含本地文件数据，分享此链接时对方看到的结果可能不同。</p>' : ''}
     <div id="filter-bar">${renderFilterBar(desc, filters, deckLabelOf)}</div>
     <div id="modules">${renderOverview(shown)}${renderFacets(shown, filters.split, filters.sort, deckLabelOf)}${renderTurnOrder(shown)}${renderCross(shown, filters.cross, deckLabelOf)}${renderDisagreements(shown, ignoreOpponent, deckLabelOf)}</div>`;
   bindFilterEvents(desc);
+  const hash = encodeHash(filters, sources.some(s => s.local));
+  if (hash !== location.hash) history.replaceState(null, '', hash || location.pathname);
 }
 
 function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
@@ -58,6 +61,14 @@ function bindFilterEvents(desc: ReturnType<typeof describeDataset>) {
   const ig = document.getElementById('d-ignore-opponent') as HTMLInputElement | null;
   if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; render(); };
 }
+
+window.addEventListener('hashchange', () => {
+  const all = dataset();
+  const next = decodeHash(location.hash, availableOf(describeDataset(all, fnv1a)));
+  if (JSON.stringify(next) === JSON.stringify(filters)) return;
+  filters = next;
+  render();
+});
 
 async function boot() {
   root.innerHTML = '<p class="muted">正在读取部署数据…</p>';
