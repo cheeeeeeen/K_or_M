@@ -1,3 +1,6 @@
+// 先引主应用的设计系统（字体、调色板、按钮、焦点环），analytics.css 只在其上做增补，
+// 这样分析页与实验台是同一套视觉语言而不是两套。
+import './style.css';
 import './analytics.css';
 import { fnv1a } from './deck.mjs';
 import { emptyFilters, applyFilters, describeDataset, availableOf, decodeHash, encodeHash } from './filters.mjs';

@@ -235,10 +235,11 @@ export function renderCross(records, cross, deckLabelOf, expandedDeck = '') {
   // 溢出到 +109%），因此不计入「通过」，与该行被灰显为「n<10」的视觉约定保持一致。
   const survivors = testable.filter(r => !r.cells.some(c => c.total < LOW_SAMPLE) && Math.abs(r.diff.z) >= threshold);
   const label = key => cross === 'deck' ? deckLabelOf(key) : cross === 'opponent' ? opponentLabel(key) : userLabel(key);
-  // 纯文本，与「分面对比」的 K 率 / N / 均分 列同一视觉语言。
-  // 这里不做色彩编码：全页只用「灰底轨道 + 淡绿填充 + 圆点端点」三种元素表达比例，
-  // 可变透明度色块是本模块独有的第四种，与其余区块不一致。
-  const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}">${
+  // 色块深浅随 Keep 率。用的是全页填充色 #dfe9df 所对应的那支绿：
+  // rgba(118,166,46,.35) 叠在白底上正好得到 #dfe9df，所以 Keep 率 100% 的格子
+  // 与别处的 .fill 完全同色——是同一种绿的不同强度，而不是另起一套配色。
+  const cell = c => `<span class="cellv${c.total < LOW_SAMPLE ? ' low-sample' : ''}" data-cell-n="${c.total}"
+    style="background:rgba(164,192,164,${c.total ? (c.keep / c.total * 0.35).toFixed(3) : 0})">${
     c.total ? pct(c.keep / c.total) : '—'}<small>${c.keep}/${c.total}</small></span>`;
   return `<section class="card"><h2>维度影响 · 先后手 × ${esc({ opponent: '对手类型', user: '用户', deck: '套牌' }[cross])}</h2>
     <p class="banner${survivors.length ? '' : ' warn-banner'}">${
@@ -263,7 +264,7 @@ export function renderCross(records, cross, deckLabelOf, expandedDeck = '') {
           <div class="dot" style="left:${clamp(d.diff)}%"></div>` : '<div class="zero"></div>'}</div>
         <span class="mono">${d ? signed(d.diff) : '—'}</span></div>${openDeck ? renderDeckDetail(r.key) : ''}`;
     }).join('')}
-    <p class="note">右侧填充自零点延伸到差值，圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
+    <p class="note">左侧色块深浅随 Keep 率；右侧填充自零点延伸到差值，圆点是差值，横线是 95% 区间，竖线是零点 —— 区间压住竖线即分不出差别。刻度范围 ±70 个百分点。<br>
     想真正测量对手影响：换一个对手集合标识重放同一段起手编号。手牌与先后手由 (deckId, seed, index) 锁死不变，只有对手会变，那才是配对实验。</p>
   </section>`;
 }
