@@ -1,0 +1,168 @@
+/* 分析页只做增补：字体、底色、按钮、焦点环都来自 src/style.css。
+   下面这组变量把该文件里散落的取值收成一处，分析页一律引用变量，不再自带中性灰。 */
+:root {
+  --surface: #fffefb;        /* 卡片底，同 .panel */
+  --rule: #dfe4d8;           /* 卡片描边，同 .panel */
+  --rule-soft: #e6eade;      /* 分隔线 */
+  --rule-faint: #edf0e8;     /* 更淡的分隔线 */
+  --ink: #203c34;            /* 主文字，同 :root */
+  --ink-2: #7b8678;          /* 次要文字，同 .muted */
+  --ink-3: #9aa48f;          /* 更淡，同 .footnote */
+  --rail: #eff1e9;           /* 轨道底，同 progress 底 */
+  --fill: #cfe0b6;           /* 比例填充。必须与 --rail 拉开明度，否则看不出填到哪 */
+  --mark: #33513f;           /* 圆点与端点刻度 */
+  --accent: #628451;         /* 强调绿，同 .bar i */
+  --keep: #5d883f;           /* Keep，同 .saved-check */
+  --mull: #994d32;           /* Mulligan，同 .mulligan */
+  --mull-soft: #f6ebe4;      /* Mulligan 浅底 */
+  --mull-rule: #edd8ca;
+  --danger: #8c4938;         /* 错误，同 #notice.error */
+  --focus: #76975f;          /* 焦点环，同 style.css */
+}
+
+#analytics { max-width: 1080px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+
+/* style.css 的 header 规则（82px 高、40px 内距、1480px 宽、底边框）是为实验台写的，
+   这里逐条覆盖掉，否则会漏到分析页的标题栏上。 */
+.ahead { display: flex; align-items: baseline; gap: .85rem; justify-content: flex-start;
+  height: auto; max-width: none; margin: 0 0 .9rem; padding: 0; border-bottom: 0; }
+.ahead a { color: var(--accent); text-decoration: none; font-size: .8rem; }
+.ahead a:hover { text-decoration: underline; }
+.ahead h1 { font-size: 1.15rem; letter-spacing: -.02em; margin: 0; }
+.ahead .count { margin-left: auto; font-size: .8rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+#recompute { font-size: .72rem; padding: .25rem .6rem; border-radius: 6px; border-color: var(--rule); }
+
+/* 筛选栏与其余模块同为面板，只是吸顶。 */
+.filters { position: sticky; top: 0; z-index: 2; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 14px; padding: .75rem 1rem .65rem; margin-bottom: .75rem; }
+.fchips summary { font-size: .74rem; color: var(--ink-2); cursor: pointer; padding: .1rem 0; user-select: none; }
+.fchips summary:hover { color: var(--ink); }
+.fchips[open] summary { margin-bottom: .45rem; }
+
+/* 固定列宽的两列网格：标签永远对齐在同一条竖线上。
+   原先是 flex-wrap，对手类型有 16 个 chip 时会把标签挤到单独一行。 */
+.fgroup { display: grid; grid-template-columns: 4.5rem 1fr; gap: .5rem; align-items: start; margin-bottom: .3rem; }
+.flabel { font-size: .72rem; color: var(--ink-2); line-height: 1.65; }
+.chips { display: flex; flex-wrap: wrap; gap: .25rem; align-content: flex-start; }
+
+/* 默认全选，所以「已包含」是静默态、「已排除」才做标记——把视觉份量给真正需要读的信息。
+   line-height 用无单位数值：继承 normal 会随字形变化，含 CJK 的行会比纯拉丁的行高 3px。 */
+.chip { font: inherit; font-size: .73rem; line-height: 1.65; padding: .05rem .55rem;
+  border: 1px solid transparent; border-radius: 6px; background: var(--rail); color: var(--ink); cursor: pointer; }
+.chip:hover { border-color: var(--rule); }
+.chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.chip[data-chip-on="0"] { background: transparent; border-color: var(--rule); color: var(--ink-3); text-decoration: line-through; }
+
+.fcontrols { display: flex; flex-wrap: wrap; gap: .9rem; align-items: center;
+  margin: .55rem 0 0; padding-top: .55rem; border-top: 1px solid var(--rule-faint); }
+.fcontrols label { font-size: .72rem; color: var(--ink-2); display: flex; gap: .35rem; align-items: center; }
+.fcontrols select { font: inherit; font-size: .73rem; line-height: 1.65; color: var(--ink); width: auto; min-width: 0;
+  padding: .12rem 1.4rem .12rem .45rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); cursor: pointer;
+  appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: right .62rem center, right .38rem center; background-size: .24rem .24rem; background-repeat: no-repeat; }
+.fcontrols select:hover, .fcontrols select:focus { border-color: var(--accent); }
+#f-reset { font-size: .73rem; padding: .12rem .6rem; border-radius: 6px; border-color: var(--rule); margin-left: auto; }
+.error { padding: 1rem; border: 1px solid var(--mull-rule); background: var(--mull-soft); color: var(--danger); border-radius: 14px; }
+@media (max-width: 640px) { .fgroup { grid-template-columns: 1fr; } .flabel { min-width: 100%; } }
+
+/* 模块卡片与实验台的 .panel 同款。 */
+.card { border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); padding: 1rem 1.25rem; margin: .75rem 0; }
+.card h2 { font-size: .95rem; font-weight: 600; color: var(--ink); margin: 0 0 .8rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .75rem; margin-bottom: .75rem; }
+.stat b { display: block; font-size: 1.5rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--ink-2); font-size: .7rem; }
+.km2 { display: flex; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid var(--rule); }
+.km2 i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: .65rem; font-weight: 600; }
+.km2 .k { background: var(--fill); color: #3c5a34; } .km2 .m { background: var(--mull-soft); color: var(--mull); }
+.srow { display: grid; grid-template-columns: 3rem 1fr 6rem; gap: .5rem; align-items: center; font-size: .75rem; margin: 2px 0; }
+.sbar { height: 8px; background: var(--rail); border-radius: 4px; position: relative; }
+.sbar i { position: absolute; inset: 0 auto 0 0; background: #91a775; border-radius: 4px; }
+.mono { font-variant-numeric: tabular-nums; text-align: right; }
+.muted { color: var(--ink-2); }
+
+.frow { display: grid; grid-template-columns: 9rem 1fr 4rem 3rem 3rem; gap: .5rem; align-items: center; padding: .22rem 0; font-size: .8rem; }
+.fhead { font-size: .68rem; color: var(--ink-3); border-bottom: 1px solid var(--rule-faint); padding-bottom: .3rem; }
+/* overflow:hidden 让圆点/端点刻度在贴到刻度边缘时被轨道整齐裁掉，而不是挂在框外。
+   触发场景：比例为 0 或 1（分面对比），以及差值超出 ±70 个百分点的刻度范围（交叉表）。 */
+.track { position: relative; height: 16px; background: var(--rail); border: 1px solid var(--rule-faint); border-radius: 4px; overflow: hidden; }
+.track.empty { background: repeating-linear-gradient(45deg, var(--rail), var(--rail) 4px, #e6e9df 4px, #e6e9df 8px); }
+.track.low-sample { opacity: .45; }
+.fill { position: absolute; inset: 0 auto 0 0; background: var(--fill); }
+.ci { position: absolute; top: 7px; height: 2px; background: var(--mark); }
+.cap { position: absolute; top: 3px; width: 2px; height: 10px; background: var(--mark); }
+.dot { position: absolute; top: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--mark); border: 1.5px solid var(--surface); }
+.warn { font-style: normal; font-size: .62rem; border: 1px solid var(--mull-rule); color: var(--mull); border-radius: 4px; padding: 0 4px; }
+.note { font-size: .72rem; color: var(--ink-2); border-top: 1px solid var(--rule-faint); padding-top: .55rem; margin-top: .55rem; line-height: 1.6; }
+@media (max-width: 640px) { .frow { grid-template-columns: 6rem 1fr 3rem; } .frow > :nth-child(n+4) { display: none; } }
+
+.crow { display: grid; grid-template-columns: 9rem 4.5rem 4.5rem 1fr 3.5rem; gap: .5rem; align-items: center; padding: .22rem 0; font-size: .8rem; }
+.chead { font-size: .68rem; color: var(--ink-3); border-bottom: 1px solid var(--rule-faint); padding-bottom: .3rem; }
+.cellv { text-align: center; border-radius: 4px; padding: .12rem .2rem; font-size: .72rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.cellv small { display: block; font-size: .58rem; color: var(--ink-2); }
+.cellv.low-sample { opacity: .5; }
+.crow.low-sample { opacity: .55; }
+.track.diff .zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--ink-3); }
+/* 差值填充：自零点延伸到差值。与其余区块的 .fill 同色，只是起点不是左边缘。 */
+.dfill { position: absolute; top: 0; bottom: 0; background: var(--fill); }
+.banner { font-size: .74rem; line-height: 1.6; border: 1px solid var(--rule); border-radius: 10px; padding: .55rem .75rem; margin-bottom: .65rem; }
+.banner.warn-banner, .note.warn-banner { border-color: var(--mull-rule); background: var(--mull-soft); color: var(--mull); }
+.note.good { border-top-color: var(--accent); }
+@media (max-width: 640px) { .crow { grid-template-columns: 6rem 3.5rem 3.5rem 1fr; } .crow > :nth-child(5) { display: none; } }
+
+.scene summary { display: grid; grid-template-columns: 1fr 8.5rem 3rem 4.5rem 4.5rem 3.5rem; gap: .5rem; align-items: center; font-size: .75rem; padding: .4rem 0; border-top: 1px solid var(--rule-faint); cursor: pointer; color: var(--ink); }
+.scene .hand { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split { display: flex; height: 10px; border-radius: 3px; overflow: hidden; border: 1px solid var(--rule-faint); }
+.split .k { background: var(--fill); } .split .m { background: var(--mull-soft); }
+.matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .4rem; margin: .4rem 0 .6rem; }
+.matrix .cell { border: 1px solid var(--rule-faint); border-radius: 8px; padding: .4rem .55rem; }
+.matrix .k { color: var(--keep); } .matrix .m { color: var(--mull); }
+.handfull { font-size: .72rem; margin: .3rem 0; }
+.small { font-size: .68rem; }
+.toggle { font-size: .74rem; display: flex; gap: .35rem; align-items: center; margin-bottom: .5rem; color: var(--ink-2); }
+.toggle input { width: auto; }
+@media (max-width: 640px) {
+  .scene summary, .shead { grid-template-columns: 1fr 3.5rem 4rem; }
+  .scene summary > :nth-child(2), .scene summary > :nth-child(4), .scene summary > :nth-child(6),
+  .shead > :nth-child(2), .shead > :nth-child(4), .shead > :nth-child(6) { display: none; }
+}
+
+.sources { display: flex; gap: .3rem; flex-wrap: wrap; margin-bottom: .55rem; }
+.chip.source { display: inline-flex; gap: .3rem; align-items: center; }
+.chip.source button { border: 0; background: transparent; cursor: pointer; font-size: .8rem; line-height: 1; padding: 0 2px; color: var(--ink-2); }
+
+/* 套牌清单与详情 */
+.drow { display: grid; grid-template-columns: 10rem 9rem 5rem auto 1fr; gap: .5rem; align-items: center; padding: .28rem 0; font-size: .8rem; }
+.dhead { font-size: .68rem; color: var(--ink-3); border-bottom: 1px solid var(--rule-faint); padding-bottom: .3rem; }
+.deck-toggle { justify-self: start; font-size: .68rem; padding: .1rem .55rem; border: 1px solid var(--rule); border-radius: 6px; background: transparent; cursor: pointer; line-height: 1.5; color: var(--ink); }
+.deck-toggle:hover { background: var(--rail); }
+.deck-detail { border: 1px solid var(--rule-faint); border-radius: 10px; padding: .7rem .85rem; margin: .25rem 0 .5rem; background: #fbfcf7; }
+.deck-cards { columns: 3; column-gap: 1.5rem; }
+.deck-detail .deck-row { display: flex; justify-content: space-between; gap: 1rem; font-size: .72rem; padding: 2px 0; border-bottom: 0; break-inside: avoid; }
+.deckid { display: block; font-size: .6rem; word-break: break-all; color: var(--ink-2); line-height: 1.5; }
+/* 套牌清单：默认露出 5 行，其余滚动（max-height 由 renderDeckList 按行数内联给出） */
+.dscroll { overscroll-behavior: contain; }
+.drow.open { background: var(--rail); }
+.drow .nm { display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.deck-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drow .nm small.muted { font-size: .62rem; flex: none; color: var(--ink-3); }
+.deck-rename { font: inherit; font-size: .78rem; line-height: 1.5; padding: .1rem .4rem; width: 100%; max-width: 11rem; min-width: 0;
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.deck-rename-btn { flex: none; border: 0; background: transparent; cursor: pointer; font-size: .74rem; color: var(--ink-3); padding: 0 .15rem; line-height: 1; }
+.deck-rename-btn:hover, .deck-rename-btn:focus-visible { color: var(--ink); }
+@media (max-width: 640px) {
+  .drow { grid-template-columns: 1fr 4rem 3.5rem; }
+  .drow > :nth-child(2) { display: none; }
+  .deck-cards { columns: 1; }
+}
+
+/* 同手分歧榜 */
+.dbar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.dbar select { font: inherit; font-size: .73rem; padding: .1rem 1.3rem .1rem .4rem; border: 1px solid var(--rule);
+  border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; width: auto; min-width: 0;
+  appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: right .58rem center, right .34rem center; background-size: .24rem .24rem; background-repeat: no-repeat; }
+.drates { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: .7rem 0 .2rem; }
+.drates .stat b { font-size: 1.25rem; }
+.shead { font-size: .68rem; color: var(--ink-3); border-top: 0 !important; border-bottom: 1px solid var(--rule-faint);
+  padding-bottom: .3rem; display: grid; grid-template-columns: 1fr 8.5rem 3rem 4.5rem 4.5rem 3.5rem; gap: .5rem; align-items: center; }
+.spread-hi { color: var(--mull); font-weight: 600; }

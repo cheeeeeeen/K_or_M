@@ -17,7 +17,10 @@ const child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,POR
 let browser;
 try{
  await new Promise((resolve,reject)=>{child.stdout.once('data',resolve);child.once('error',reject);child.once('exit',()=>reject(Error('Test server exited')));});
- browser=await chromium.launch({headless:true,channel:'msedge'});
+ // PLAYWRIGHT_CHANNEL 覆盖浏览器通道；默认 msedge 保持原有行为。
+ // 没装 Edge 的机器可用 PLAYWRIGHT_CHANNEL=chrome，或设为空串使用 Playwright 自带的 Chromium。
+ const channel=process.env.PLAYWRIGHT_CHANNEL ?? 'msedge';
+ browser=await chromium.launch({headless:true,...(channel?{channel}:{})});
  const page=await browser.newPage({viewport:{width:1440,height:1050}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{Object.defineProperty(Crypto.prototype,'randomUUID',{value:undefined});});
@@ -158,6 +161,56 @@ try{
  await page.waitForFunction(()=>[...document.images].every(i=>i.complete));
  const images=await page.locator('.card-art img').evaluateAll(imgs=>imgs.map(i=>({ok:i.naturalWidth>0,hidden:i.hidden})));
  assert.ok(images.length>0&&images.every(i=>i.ok||i.hidden));
+ // 分析控制台烟测
+ const analytics = await browser.newPage({viewport:{width:1440,height:1050}});
+ const analyticsErrors=[];analytics.on('pageerror',e=>analyticsErrors.push(e.message));
+ await analytics.goto('http://127.0.0.1:3001/analytics.html');
+ await analytics.locator('#filter-bar').waitFor();
+ assert.match(await analytics.locator('.ahead .count').innerText(),/全部 \d+ 条决定/,'未筛选时应直接说总数');
+ // spec §7.5：筛选栏窄屏折叠，宽屏（本测试用 1440px）默认展开。这里按视口宽度
+ // 显式断言并在展开态之外兜底展开一次，避免折叠状态下点击隐藏的 chip 而挂起。
+ assert.equal(await analytics.locator('details.fchips').evaluate(el=>el.open),true,'1440px 宽度下筛选 chip 默认应展开');
+ const userChipCount=await analytics.locator('[data-chip="user"]').count();
+ assert.ok(userChipCount>=2,`分析页筛选断言需要至少两个用户，当前 ${userChipCount}`);
+ const before=(await analytics.locator('.ahead .count').innerText()).trim();
+ await analytics.locator('[data-chip="user"]').first().click();
+ // 整串比较：分母不随筛选变化，用 includes 判断分子会永远匹配到分母
+ await analytics.waitForFunction(t=>document.querySelector('.ahead .count').textContent.trim()!==t,before);
+ assert.match(await analytics.evaluate(() => location.hash), /u=/, '取消勾选后 hash 应记录用户筛选');
+ await analytics.reload();
+ await analytics.locator('#filter-bar').waitFor();
+ assert.notEqual((await analytics.locator('.ahead .count').innerText()).trim(),before,'刷新后筛选应从 hash 恢复');
+ await analytics.locator('#f-reset').click();
+ assert.equal((await analytics.locator('.ahead .count').innerText()).trim(),before);
+ await analytics.locator('#f-split').selectOption('user');
+ assert.ok(await analytics.locator('[data-facet]').count()>=1);
+ await analytics.locator('#f-cross').selectOption('user');
+ await analytics.waitForFunction(()=>!!document.querySelector('[data-cross-row]'));
+ const crossRows=await analytics.locator('[data-cross-row]').count();
+ assert.ok(crossRows>=2,`按用户交叉应至少两行，当前 ${crossRows}`);
+ assert.equal(await analytics.locator('.card').count(),6,'六个模块都应渲染');
+ // 套牌详情展开后不因筛选变化而塌陷（局部重绘，spec §7.1）
+ await analytics.locator('#f-split').selectOption('deck');
+ await analytics.waitForFunction(()=>document.querySelectorAll('[data-deck-expand]').length>0);
+ await analytics.locator('[data-deck-expand]').first().click();
+ await analytics.waitForFunction(()=>!!document.querySelector('.deck-detail'));
+ await analytics.locator('#f-sort').selectOption('name');
+ await analytics.waitForTimeout(200);
+ assert.ok(await analytics.locator('.deck-detail').count()>0,'改排序后套牌详情应仍展开');
+ // 点 chip 不应丢焦点（局部重绘的核心收益）
+ await analytics.locator('[data-chip="user"]').first().focus();
+ await analytics.locator('[data-chip="user"]').first().click();
+ await analytics.waitForTimeout(200);
+ assert.equal(await analytics.evaluate(()=>document.activeElement?.dataset?.chip),'user','点 chip 后焦点应留在该 chip 上');
+ // 重新计算：重新拉取部署数据并重算
+ await analytics.locator('#recompute').click();
+ await analytics.waitForFunction(()=>/已重新读取部署数据/.test(document.querySelector('#notices')?.textContent||''));
+ assert.match(await analytics.locator('#notices').innerText(),/已重新读取部署数据/);
+ await analytics.setViewportSize({width:390,height:844});
+ assert.equal(await analytics.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'390px 下不得横向溢出');
+ assert.deepEqual(analyticsErrors,[]);
+ await analytics.close();
+ console.log('ANALYTICS PASS: 加载、筛选、hash 往返、拆分、交叉、移动端无溢出');
  if(process.env.SCREENSHOT_PATH)await page.screenshot({path:process.env.SCREENSHOT_PATH,fullPage:true});
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
