@@ -185,14 +185,38 @@ test('renderCross 对 se=0 的退化行不判定显著', () => {
   assert.doesNotMatch(html, /NaN/);
 });
 
-test('renderDisagreements 列出重叠手牌并按分歧度排序', () => {
+test('renderDisagreements 列出重叠手牌并报出两个分歧率', () => {
   const html = renderDisagreements(FULL, false, DECK_LABEL_OF);
   assert.equal((html.match(/data-scene=/g) || []).length, 36);
-  assert.match(html, /36 手有重叠/);
-  const dissents = [...html.matchAll(/data-dissent="([\d.]+)"/g)].map(m => Number(m[1]));
-  assert.deepEqual(dissents, [...dissents].sort((a, b) => b - a));
-  assert.ok(dissents[0] > 0);
+  assert.match(html, /36<\/b><small>手有重叠/);
+  assert.match(html, /22%<\/b><small>决策分歧 · 8 \/ 36/);
+  assert.match(html, /35%<\/b><small>评分分歧 · 6 \/ 17/);
+  assert.match(html, /<b>分母不同<\/b>/, '必须写明两个率的分母不同');
   assert.match(html, /忽略对手集合差异/);
+});
+
+test('renderDisagreements 默认排序让两类分歧都浮到顶部', () => {
+  const html = renderDisagreements(FULL, false, DECK_LABEL_OF);
+  const rows = [...html.matchAll(/data-dissent="([\d.]+)" data-spread="(\d*)"/g)]
+    .map(m => ({ dissent: Number(m[1]), spread: m[2] === '' ? null : Number(m[2]) }));
+  assert.equal(rows.length, 36);
+  const interesting = rows.filter(r => r.dissent > 0 || (r.spread ?? 0) >= 2).length;
+  assert.ok(interesting > 0);
+  assert.ok(rows.slice(0, interesting).every(r => r.dissent > 0 || (r.spread ?? 0) >= 2),
+    '只按 dissent 排会把评分分歧埋到底部——默认排序必须两类都提上来');
+  // 按评分极差排序时首行必须是极差最大的
+  const bySpread = [...renderDisagreements(FULL, false, DECK_LABEL_OF, 'spread')
+    .matchAll(/data-spread="(\d*)"/g)].map(m => m[1]);
+  assert.equal(bySpread[0], '3');
+});
+
+test('renderDisagreements 的评分列与排序下拉', () => {
+  const html = renderDisagreements(FULL, false, DECK_LABEL_OF);
+  assert.match(html, /id="d-sort"/);
+  assert.match(html, /任一种分歧/);
+  assert.match(html, /★/, '应显示星级区间');
+  assert.match(html, /spread-hi/, '极差达阈值的行应被标记');
+  assert.match(html, /—/, '不可算评分极差的行显示破折号');
 });
 
 test('renderDisagreements 展开矩阵含每人决定与星级', () => {

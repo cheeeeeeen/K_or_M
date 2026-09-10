@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { wilson, diffCI, probit, bonferroniZ, mergeRecords, groupKeys, statistics, aggregate, crosstab, disagreements } from '../server/stats-core.mjs';
+import { wilson, diffCI, probit, bonferroniZ, sortDisagreements, disagreementRates, RATING_SPREAD_MIN, mergeRecords, groupKeys, statistics, aggregate, crosstab, disagreements } from '../server/stats-core.mjs';
 
 const pct = x => Number((x * 100).toFixed(1));
 const load = name => readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8')
@@ -181,18 +181,63 @@ test('disagreements：真实数据的重叠手牌与分歧手牌数量', () => {
   assert.equal(disagreements(FULL, { minUsers: 99 }).length, 0);
 });
 
-test('disagreements：分歧度定义与排序', () => {
+test('disagreements：两种分歧各自的定义', () => {
   const rows = disagreements(FULL);
   for (const r of rows) {
+    // 决策分歧
     assert.equal(Number(r.dissent.toFixed(10)), Number((2 * Math.min(r.keep, r.mulligan) / r.total).toFixed(10)));
     assert.ok(r.dissent >= 0 && r.dissent <= 1);
+    // 评分分歧：只在有两个以上已评分 Keep 时可算
+    const stars = r.records.filter(x => x.decision === 'K' && x.rating !== null).map(x => x.rating);
+    assert.equal(r.ratedKeeps, stars.length);
+    if (stars.length >= 2) {
+      assert.equal(r.ratingSpread, Math.max(...stars) - Math.min(...stars));
+      assert.deepEqual(r.ratingRange, [Math.min(...stars), Math.max(...stars)]);
+    } else {
+      assert.equal(r.ratingSpread, null, '不足两个已评分 Keep 时评分极差不可算');
+    }
   }
-  for (let i = 1; i < rows.length; i++) {
-    assert.ok(rows[i - 1].dissent > rows[i].dissent
-      || (rows[i - 1].dissent === rows[i].dissent && rows[i - 1].total >= rows[i].total), '必须按分歧度降序、同分按人数降序');
-  }
-  assert.equal(rows[rows.length - 1].dissent, 0, '完全一致的组沉底');
-  assert.ok(rows[0].dissent > 0, '榜首必须有分歧');
+  assert.ok(rows.some(r => r.dissent > 0) && rows.some(r => r.ratingSpread >= RATING_SPREAD_MIN));
+});
+
+test('disagreements：两种分歧覆盖的是不同手牌', () => {
+  const rows = disagreements(FULL);
+  const both = rows.filter(r => r.dissent > 0 && r.ratingSpread !== null && r.ratingSpread >= RATING_SPREAD_MIN);
+  // 一手牌若 K/M 分裂，选调度的人不留评分，就凑不够两个已评分 Keep——
+  // 这不是巧合而是结构性的，所以两个率不能相加。
+  assert.equal(both.length, 0);
+});
+
+test('disagreementRates：两个率的分母不同', () => {
+  const rows = disagreements(FULL);
+  const r = disagreementRates(rows);
+  assert.equal(r.overlap, 36);
+  assert.equal(r.decided, 8);
+  assert.equal(r.rateable, 17);
+  assert.equal(r.rated, 6);
+  assert.ok(r.rateable < r.overlap, '评分分歧的分母必须小于重叠手牌总数');
+  assert.deepEqual(disagreementRates([]), { overlap: 0, decided: 0, rateable: 0, rated: 0 });
+});
+
+test('sortDisagreements：四种排序，默认让两类分歧都浮到顶部', () => {
+  const rows = disagreements(FULL);
+  const dissent = sortDisagreements(rows, 'dissent');
+  for (let i = 1; i < dissent.length; i++) assert.ok(dissent[i - 1].dissent >= dissent[i].dissent);
+  assert.equal(dissent[dissent.length - 1].dissent, 0, '完全一致的沉底');
+
+  const spread = sortDisagreements(rows, 'spread');
+  assert.equal(spread[0].ratingSpread, 3);
+  assert.equal(spread[spread.length - 1].ratingSpread, null, '不可算的沉底');
+
+  const users = sortDisagreements(rows, 'users');
+  for (let i = 1; i < users.length; i++) assert.ok(users[i - 1].users >= users[i].users);
+
+  // 默认 any：只按 dissent 排会把评分分歧全埋掉（它们的 dissent 恒为 0）
+  const any = sortDisagreements(rows, 'any');
+  const top = any.slice(0, rows.filter(r => r.dissent > 0 || r.ratingSpread >= RATING_SPREAD_MIN).length);
+  assert.ok(top.every(r => r.dissent > 0 || r.ratingSpread >= RATING_SPREAD_MIN), '两类分歧都应排在完全一致的之前');
+  assert.equal(sortDisagreements(rows, '不存在的模式').length, rows.length, '未知模式退回默认');
+  assert.notEqual(rows, sortDisagreements(rows, 'any'), '不得原地改动入参');
 });
 
 test('disagreements：同一用户重复提交不算两个人', () => {

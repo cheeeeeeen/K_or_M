@@ -18,6 +18,7 @@ let notice = '';
 const openScenes = new Set<string>();
 let expandedDeck = '';
 let editingDeck = '';
+let disagreementSort = 'any';
 // 自定义套牌名，键是 deckId 的 FNV 令牌。只存在本浏览器——它是这位使用者的私人标注，
 // 不属于数据集本身，也不会随 JSONL 交换出去。
 const DECK_NAMES_KEY = 'km-deck-names';
@@ -135,7 +136,7 @@ function paintModules() {
     + renderFacets(shown, filters.split, filters.sort, deckLabelOf, expandedDeck)
     + renderTurnOrder(shown)
     + renderCross(shown, filters.cross, deckLabelOf, expandedDeck)
-    + renderDisagreements(shown, ignoreOpponent, deckLabelOf);
+    + renderDisagreements(shown, ignoreOpponent, deckLabelOf, disagreementSort);
   // 恢复展开态：重建后的 <details> 默认收起，按记下的集合还原。
   box.querySelectorAll<HTMLDetailsElement>('[data-scene]').forEach(d => { d.open = openScenes.has(d.dataset.scene!); });
   box.querySelectorAll<HTMLDetailsElement>('[data-scene]').forEach(d => {
@@ -175,6 +176,8 @@ function paintModules() {
   }
   const ig = el<HTMLInputElement>('d-ignore-opponent');
   if (ig) ig.onchange = () => { ignoreOpponent = ig.checked; paintModules(); };
+  const ds = el<HTMLSelectElement>('d-sort');
+  if (ds) ds.onchange = () => { disagreementSort = ds.value; paintModules(); };
 }
 
 function syncHash() {

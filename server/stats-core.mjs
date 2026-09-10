@@ -156,6 +156,15 @@ const sceneKey = (r, ignoreOpponent) => JSON.stringify([
 // 找出被 minUsers 个以上不同用户评价过的同一手牌场景。
 // dissent = 2 * min(K, M) / n，取值 [0, 1]：一致为 0，五五开为 1。
 // ignoreOpponent 用于把「开了对手集合」与「没开」的同一手牌记录放在一起比。
+// 极差 ≥ 这个星数才算「评分分歧」。极差 1 是相邻星级，算不上分歧。
+export const RATING_SPREAD_MIN = 2;
+
+// 找出被 minUsers 个以上不同用户评价过的同一手牌场景。
+// 两种分歧分别度量、互不换算：
+//   dissent      决策分歧 = 2 * min(K, M) / n，[0,1]，一致为 0、五五开为 1
+//   ratingSpread 评分分歧 = 已评分 Keep 的星级极差 (max - min)，不足两个已评分 Keep 时为 null
+// 实测这两者覆盖的手牌几乎不重合：一手牌若 K/M 分裂，选 M 的人不留评分，
+// 就凑不够两个已评分 Keep。所以不能合成一个数，必须分开报。
 export function disagreements(records, { minUsers = 2, ignoreOpponent = false } = {}) {
   const groups = new Map();
   for (const r of records) bucket(groups, sceneKey(r, ignoreOpponent)).push(r);
@@ -164,7 +173,37 @@ export function disagreements(records, { minUsers = 2, ignoreOpponent = false } 
     .filter(g => g.users >= minUsers)
     .map(({ sub, users }) => {
       const s = statistics(sub);
-      return { records: sub, sample: sub[0], ...s, users, dissent: s.total ? 2 * Math.min(s.keep, s.mulligan) / s.total : 0 };
-    })
-    .sort((a, b) => b.dissent - a.dissent || b.total - a.total);
+      const stars = sub.filter(r => r.decision === 'K' && r.rating !== null).map(r => r.rating);
+      return {
+        records: sub, sample: sub[0], ...s, users,
+        dissent: s.total ? 2 * Math.min(s.keep, s.mulligan) / s.total : 0,
+        ratedKeeps: stars.length,
+        ratingSpread: stars.length >= 2 ? Math.max(...stars) - Math.min(...stars) : null,
+        ratingRange: stars.length ? [Math.min(...stars), Math.max(...stars)] : null,
+      };
+    });
+}
+
+// 榜单排序。'any' 是默认：让任一种分歧都浮到顶部、完全一致的沉底。
+// max() 只用于排序，不作为对外报告的指标——两个分母不同的量相加在统计上站不住脚。
+export function sortDisagreements(rows, mode = 'any') {
+  const strength = r => Math.max(r.dissent, (r.ratingSpread ?? 0) / 4);
+  const by = {
+    any: (a, b) => strength(b) - strength(a) || b.total - a.total,
+    dissent: (a, b) => b.dissent - a.dissent || b.total - a.total,
+    spread: (a, b) => (b.ratingSpread ?? -1) - (a.ratingSpread ?? -1) || b.total - a.total,
+    users: (a, b) => b.users - a.users || b.total - a.total,
+  };
+  return [...rows].sort(by[mode] || by.any);
+}
+
+// 榜单层面的两个分歧率。分母不同，必须一起给出，否则会被当成同一批手牌的两个比例。
+export function disagreementRates(rows) {
+  const rateable = rows.filter(r => r.ratingSpread !== null);
+  return {
+    overlap: rows.length,
+    decided: rows.filter(r => r.dissent > 0).length,
+    rateable: rateable.length,
+    rated: rateable.filter(r => r.ratingSpread >= RATING_SPREAD_MIN).length,
+  };
 }

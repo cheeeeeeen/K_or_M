@@ -2,7 +2,7 @@
 // 因此可以被 node --test 直接断言。所有图形用 CSS + HTML，不使用 SVG（spec §7.1）。
 
 import { deckCards, deckSummary } from './deck.mjs';
-import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ, disagreements } from '../server/stats-core.mjs';
+import { statistics, wilson, aggregate, groupKeys, crosstab, diffCI, bonferroniZ, disagreements, sortDisagreements, disagreementRates, RATING_SPREAD_MIN } from '../server/stats-core.mjs';
 
 export const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -287,23 +287,43 @@ const opponentComposition = records => {
 
 // deckLabelOf 是 (deckId) => 可读标签 的闭包，由页面注入；
 // 这里不直接接受标签 Map，因为 Map 的键是 FNV 令牌而非 deckId。
-export function renderDisagreements(records, ignoreOpponent, deckLabelOf) {
-  const rows = disagreements(records, { ignoreOpponent });
+export const DISAGREEMENT_SORTS = [['any', '任一种分歧'], ['dissent', '决策分歧'], ['spread', '评分极差'], ['users', '人数']];
+
+const pctInt = x => (x * 100).toFixed(0) + '%';
+// 评分区间：极差为 0 时只显示那一个星级，不足两个已评分 Keep 时为 —
+const ratingCell = r => r.ratingRange === null || r.ratedKeeps < 2 ? '—'
+  : r.ratingRange[0] === r.ratingRange[1] ? `${r.ratingRange[0]}★`
+  : `${r.ratingRange[0]}–${r.ratingRange[1]}★`;
+
+export function renderDisagreements(records, ignoreOpponent, deckLabelOf, sort = 'any') {
+  const all = disagreements(records, { ignoreOpponent });
   const head = `<section class="card"><h2>同手分歧榜</h2>
-    <label class="toggle"><input type="checkbox" id="d-ignore-opponent"${ignoreOpponent ? ' checked' : ''}> 忽略对手集合差异</label>`;
-  if (!rows.length) {
+    <div class="dbar">
+      <label class="toggle"><input type="checkbox" id="d-ignore-opponent"${ignoreOpponent ? ' checked' : ''}> 忽略对手集合差异</label>
+      <label class="toggle">排序<select id="d-sort">${DISAGREEMENT_SORTS.map(([v, t]) => option(v, t, sort)).join('')}</select></label>
+    </div>`;
+  if (!all.length) {
     return `${head}<p class="muted">当前筛选下还没有被两人以上评价过的同一手牌。需要至少两位用户对相同套牌、相同起手编号做出决定。</p></section>`;
   }
-  const split = rows.filter(r => r.dissent > 0).length;
+  const rows = sortDisagreements(all, sort);
+  const rate = disagreementRates(all);
   return `${head}
-    <p class="note">${rows.length} 手有重叠 · ${split} 手有分歧。按分歧度降序，完全一致的沉底。</p>
+    <div class="stats drates">
+      <div class="stat"><b>${rate.overlap}</b><small>手有重叠 · 被 ≥2 人评价过</small></div>
+      <div class="stat"><b>${pctInt(rate.decided / rate.overlap)}</b><small>决策分歧 · ${rate.decided} / ${rate.overlap} 手有人留有人调</small></div>
+      <div class="stat"><b>${rate.rateable ? pctInt(rate.rated / rate.rateable) : '—'}</b><small>评分分歧 · ${rate.rated} / ${rate.rateable} 手极差 ≥${RATING_SPREAD_MIN}★</small></div>
+    </div>
+    <p class="note" style="border-top:0;padding-top:0;margin-top:0">两个分歧率的<b>分母不同</b>：决策分歧以全部重叠手牌为分母，评分分歧只以「有两个以上已评分 Keep」的手牌为分母。一手牌若 K/M 分裂，选调度的人不留评分，就凑不够评分样本——所以两类分歧覆盖的基本是不同的手牌，不能相加。</p>
+    <div class="scene shead"><span>七张牌</span><span>场景</span><span class="mono">人数</span><span class="mono">评分</span><span class="mono">决策分歧</span><span>K / M</span></div>
     ${rows.map(r => {
       const names = handNames(r.sample.handKey);
       const scene = [TURN_LABEL[r.sample.scenario ? (r.sample.scenario.onPlay ? 'play' : 'draw') : 'unknown'],
                      opponentComposition(r.records)].join(' · ');
-      return `<details class="scene" data-scene="${esc(r.sample.handKey)}" data-dissent="${r.dissent.toFixed(4)}">
+      return `<details class="scene" data-scene="${esc(r.sample.handKey)}" data-dissent="${r.dissent.toFixed(4)}" data-spread="${r.ratingSpread ?? ''}">
         <summary><span class="hand">${names.slice(0, 3).map(esc).join(' / ')}${names.length > 3 ? ` …${names.length} 张` : ''}</span>
-          <span class="mono">${esc(scene)}</span><span class="mono">${r.users} 人</span>
+          <span class="mono scene-when">${esc(scene)}</span><span class="mono">${r.users} 人</span>
+          <span class="mono${r.ratingSpread !== null && r.ratingSpread >= RATING_SPREAD_MIN ? ' spread-hi' : ''}">${ratingCell(r)}</span>
+          <span class="mono">${r.dissent > 0 ? pctInt(r.dissent) : '—'}</span>
           <span class="split"><i class="k" style="width:${r.keep / r.total * 100}%"></i><i class="m" style="width:${r.mulligan / r.total * 100}%"></i></span></summary>
         <p class="handfull">${names.map(esc).join(' / ')}</p>
         <p class="muted small">${esc(deckLabelOf(r.sample.deckId))}</p>

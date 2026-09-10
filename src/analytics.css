@@ -109,7 +109,7 @@
 .note.good { border-top-color: var(--accent); }
 @media (max-width: 640px) { .crow { grid-template-columns: 6rem 3.5rem 3.5rem 1fr; } .crow > :nth-child(5) { display: none; } }
 
-.scene summary { display: grid; grid-template-columns: 1fr 10rem 3.5rem 4rem; gap: .5rem; align-items: center; font-size: .75rem; padding: .4rem 0; border-top: 1px solid var(--rule-faint); cursor: pointer; color: var(--ink); }
+.scene summary { display: grid; grid-template-columns: 1fr 8.5rem 3rem 4.5rem 4.5rem 3.5rem; gap: .5rem; align-items: center; font-size: .75rem; padding: .4rem 0; border-top: 1px solid var(--rule-faint); cursor: pointer; color: var(--ink); }
 .scene .hand { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split { display: flex; height: 10px; border-radius: 3px; overflow: hidden; border: 1px solid var(--rule-faint); }
 .split .k { background: var(--fill); } .split .m { background: var(--mull-soft); }
@@ -120,7 +120,11 @@
 .small { font-size: .68rem; }
 .toggle { font-size: .74rem; display: flex; gap: .35rem; align-items: center; margin-bottom: .5rem; color: var(--ink-2); }
 .toggle input { width: auto; }
-@media (max-width: 640px) { .scene summary { grid-template-columns: 1fr 3.5rem; } .scene summary > :nth-child(2), .scene summary > :nth-child(4) { display: none; } }
+@media (max-width: 640px) {
+  .scene summary, .shead { grid-template-columns: 1fr 3.5rem 4rem; }
+  .scene summary > :nth-child(2), .scene summary > :nth-child(4), .scene summary > :nth-child(6),
+  .shead > :nth-child(2), .shead > :nth-child(4), .shead > :nth-child(6) { display: none; }
+}
 
 .sources { display: flex; gap: .3rem; flex-wrap: wrap; margin-bottom: .55rem; }
 .chip.source { display: inline-flex; gap: .3rem; align-items: center; }
@@ -150,3 +154,15 @@
   .drow > :nth-child(2) { display: none; }
   .deck-cards { columns: 1; }
 }
+
+/* 同手分歧榜 */
+.dbar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.dbar select { font: inherit; font-size: .73rem; padding: .1rem 1.3rem .1rem .4rem; border: 1px solid var(--rule);
+  border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; width: auto; min-width: 0;
+  appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: right .58rem center, right .34rem center; background-size: .24rem .24rem; background-repeat: no-repeat; }
+.drates { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: .7rem 0 .2rem; }
+.drates .stat b { font-size: 1.25rem; }
+.shead { font-size: .68rem; color: var(--ink-3); border-top: 0 !important; border-bottom: 1px solid var(--rule-faint);
+  padding-bottom: .3rem; display: grid; grid-template-columns: 1fr 8.5rem 3rem 4.5rem 4.5rem 3.5rem; gap: .5rem; align-items: center; }
+.spread-hi { color: var(--mull); font-weight: 600; }
