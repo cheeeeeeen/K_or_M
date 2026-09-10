@@ -1,0 +1,3 @@
+# 设计文档与实现计划不随部署包发布：git archive 会跳过带 export-ignore 的路径。
+docs/superpowers/ export-ignore
+.gitattributes export-ignore

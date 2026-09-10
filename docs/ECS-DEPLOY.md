@@ -85,15 +85,25 @@ scp "$env:TEMP\$nodeArchive" "$env:TEMP\node-shasums.txt" root@你的ECS公网IP
 
 ## 3. 上传源码
 
-在你本地 **Windows PowerShell** 中执行，压缩包不包含 `data/`、`.git/`、`node_modules/` 或旧构建产物：
+在你本地 **Windows PowerShell** 中执行。用 `git archive` 打包：它只取已提交的内容，天然排除 `data/`、`.git/`、`node_modules/` 与旧构建产物，也不会因为仓库新增了根文件而漏打。仓库地址 <https://github.com/cheeeeeeen/K_or_M>。
 
 ```powershell
 Set-Location D:\projects\K_or_M
-tar -czf "$env:TEMP\k-or-m-src.tar.gz" package.json package-lock.json index.html tsconfig.json vite.config.ts src server scripts tests examples docs deploy README.md
+git archive --format=tar.gz -o "$env:TEMP\k-or-m-src.tar.gz" main
 scp "$env:TEMP\k-or-m-src.tar.gz" root@你的ECS公网IP:/tmp/k-or-m-src.tar.gz
 ```
 
-使用 SSH 私钥时，在 ssh/scp 命令中加入 `-i 你的私钥路径`。如果代码以后托管到 Git，也可以改用 clone；不要把 Windows 的 node_modules 上传给 Linux 使用。
+`.gitattributes` 已把 `docs/superpowers/`（设计文档与实现计划）标为 `export-ignore`，不会进入部署包。
+
+若本地不是 Git 仓库，可以退回手写文件清单——但**每次仓库新增根文件都必须同步改这一行**，漏掉的文件在服务器上不会报错，只会静默缺失：
+
+```powershell
+tar -czf "$env:TEMP\k-or-m-src.tar.gz" package.json package-lock.json index.html analytics.html tsconfig.json vite.config.ts src server scripts tests examples docs deploy README.md
+```
+
+使用 SSH 私钥时，在 ssh/scp 命令中加入 `-i 你的私钥路径`。不要把 Windows 的 node_modules 上传给 Linux 使用。
+
+在 Windows 上直接 `tar` 工作目录会把源码的 LF 写成 CRLF（Git 检出时的换行转换所致）。Node 与 Vite 都不受影响，但用 `sha256sum` 比对服务器与本地源码时会**每个文件都显示不一致**，看着像服务器被改过。`git archive` 写出的是仓库里存的 LF，没有这个问题；若用的是手写清单那条命令，比对前先 `tr -d '\r'` 规范化。
 
 ## 4. 创建运行目录、安装并构建
 
@@ -209,7 +219,7 @@ curl -f 'http://127.0.0.1:3000/api/export?userId=替换为UUID' -o /tmp/k-or-m-u
 
 ## 8. 备份、迁移和更新
 
-**完整备份**：SQLite WAL 模式下，不要在服务运行时只复制 `.sqlite` 主文件。停止服务后打包整个数据目录：
+**完整备份**：SQLite WAL 模式下，不要在服务运行时只复制 `.sqlite` 主文件——WAL 里可能有尚未合并的数据，直接复制会拿到撕裂的副本。停止服务后打包整个数据目录：
 
 ```bash
 sudo mkdir -p /var/backups/k-or-m
@@ -219,6 +229,14 @@ sudo systemctl start k-or-m
 ```
 
 用 scp 下载备份到本地。完整备份包含用户列表、决定和卡牌元数据缓存；浏览器直接加载的卡图不在数据库里。在线导出 JSONL 不需要停机，但只包含决定及其用户字段，不包含尚未提交决定的用户或卡牌缓存。
+
+**不停服务的完整快照**：SQLite 的 `VACUUM INTO` 会写出一个一致的副本，不需要停机，也不受 WAL 未合并的影响。更新前做一次比停服务打包更省事：
+
+```bash
+sudo mkdir -p /var/backups/k-or-m
+sudo node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/var/lib/k-or-m/k-or-m.sqlite');d.exec(\"VACUUM INTO '/var/backups/k-or-m/db-$(date +%Y%m%d-%H%M%S).sqlite'\");d.close()"
+# 读回核对条数与源库一致后再继续
+```
 
 **导入现有本地决定**：在本地旧应用导出 JSONL，再到 ECS 应用导入。旧匿名数据保持匿名，不自动归入新 ID。若要迁移整个 SQLite 数据集，先停止源和目标服务，将整个源 data 目录内容复制到目标 `/var/lib/k-or-m`（先备份目标，避免覆盖已有测试结果），修正所有者为 km 后启动。
 
