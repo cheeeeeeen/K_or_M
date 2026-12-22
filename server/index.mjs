@@ -1,5 +1,5 @@
 import { userIdentity } from './users.mjs';
-import { parseOpponents,encodeOpponents,opponentSet,drawOpponent } from './opponents.mjs';
+import { parseOpponents,encodeOpponents,opponentSet,decodeOpponents } from './opponents.mjs';
 import http from 'node:http';
 import { mkdir,readFile } from 'node:fs/promises';
 import { resolve,extname,sep } from 'node:path';
@@ -35,11 +35,18 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,opponentSet(id));return;
    }
    if(url.pathname==='/api/hand'){
-    const hand=draw(input.deckId,input.seed,input.index),opponent=drawOpponent(input.deckId,input.seed,input.index,input.opponentSetId??null),metadata={},warnings=[];
+    const opponentSetId=input.opponentSetId??null;
+    if(opponentSetId!==null)decodeOpponents(opponentSetId);
+    const hand=draw(input.deckId,input.seed,input.index),scenario=drawScenario(input.deckId,input.seed,input.index),metadata={},warnings=[];
     for(const name of new Set(hand)){try{metadata[name]=await resolveCard(name);}catch(e){warnings.push(e.message);}}
-    json(res,200,{hand,opponent,scenario:drawScenario(input.deckId,input.seed,input.index),metadata,warnings});return;
+    const answers=input.userName?store.answers(userIdentity(input.userName).userId,input.deckId,input.seed,input.index,opponentSetId):[];
+    json(res,200,{hand,scenario,metadata,warnings,answers});return;
    }
-   if(url.pathname==='/api/decisions'){userIdentity(input.userName);const r=store.save(input);json(res,200,{record:r,stats:store.stats(r.deckId,r.hand,r.userId,r.scenario,r.opponent??null)});return;}
+   if(url.pathname==='/api/decisions'){
+    const user=userIdentity(input.userName),records=store.save(input);
+    json(res,200,{records,stats:store.sceneStats(records[0].deckId,records[0].hand,user.userId,records[0].scenario,records)});
+    return;
+   }
    if(url.pathname==='/api/import'){json(res,200,store.import(input.text));return;}
   }
   if(req.method==='GET'&&url.pathname==='/api/users'){json(res,200,store.users());return;}
